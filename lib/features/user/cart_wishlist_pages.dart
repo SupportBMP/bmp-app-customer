@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/api/bmp_api.dart';
+import '../../core/widgets/brand_icons.dart';
+import '../../core/utils/launch.dart';
+import '../../core/state/app_state.dart';
 import '../../core/storage/cookies.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
@@ -280,6 +284,10 @@ class _WishlistPageState extends State<WishlistPage> {
   int _total = 0;
   int _page = 1;
 
+  /// The last fetch failed (offline / server error): show Retry instead of
+  /// "your wishlist is empty".
+  bool _failed = false;
+
   @override
   void initState() {
     super.initState();
@@ -287,24 +295,38 @@ class _WishlistPageState extends State<WishlistPage> {
   }
 
   Future<void> _fetch() async {
+    var failed = false;
     try {
       final r = await BmpApi.wishlist(_page, _perPage);
       final d = obj(r.data);
-      if (r.statusCode == 200) {
-        if (intOf(d['statusCode']) == 200) {
-          _items = objList(d['body']);
-          _total = intOf(d['totalCount'], _items.length);
-        } else {
-          Toast.show('Empty Wishlist');
-        }
+      if (r.statusCode == 200 && intOf(d['statusCode']) == 200) {
+        _items = objList(d['body']);
+        _total = intOf(d['totalCount'], _items.length);
       } else {
-        Toast.show(str(d['error']));
+        failed = true;
       }
     } catch (_) {
-      Toast.error('Error fetching getUserWishlistApi');
+      failed = true;
     }
-    if (mounted) setState(() => _loading = false);
+    if (mounted) {
+      setState(() {
+        _loading = false;
+        _failed = failed;
+      });
+    }
   }
+
+  void _retry() {
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    _fetch();
+  }
+
+  void _explore() => context.push(
+        '/${Cookies.get('language_name') ?? defaultLanguageName}/${Cookies.get('location_name') ?? defaultLocationName}/pooja',
+      );
 
   Future<void> _remove(String id) async {
     try {
@@ -411,9 +433,10 @@ class _WishlistPageState extends State<WishlistPage> {
       if (_loading)
         const AppSpinner()
       else ...[
-        Row(children: [
-          Expanded(child: Text('My Wishlist (${_items.length})', style: AppText.poppins(weight: FontWeight.w500, color: AppColors.defaultText, height: 1.5))),
-        ]),
+        if (_items.isNotEmpty)
+          Row(children: [
+            Expanded(child: Text('My Wishlist (${_items.length})', style: AppText.poppins(weight: FontWeight.w500, color: AppColors.defaultText, height: 1.5))),
+          ]),
         PaginationBar(
           nPages: nPages,
           currentPage: _page,
@@ -428,20 +451,12 @@ class _WishlistPageState extends State<WishlistPage> {
         if (_items.isNotEmpty)
           for (final w in _items) _wishCard(w)
         else
-          Column(children: [
-            Text('No wishlist items', style: AppText.poppins(size: 20, weight: FontWeight.w500, color: AppColors.red600, height: 1.4)),
-            GestureDetector(
-              onTap: () => context.push('/${Cookies.get('language_name')}/${Cookies.get('location_name')}/pooja'),
-              child: Text.rich(
-                const TextSpan(children: [
-                  TextSpan(text: 'Kindly explore '),
-                  TextSpan(text: ' POOJA SERVICES', style: TextStyle(color: AppColors.bluntRed, fontWeight: FontWeight.w700)),
-                ]),
-                textAlign: TextAlign.center,
-                style: AppText.poppins(size: 20, weight: FontWeight.w500, color: AppColors.red600),
-              ),
-            ),
-          ]),
+          _WishlistEmptyState(
+            failed: _failed,
+            onExplore: _explore,
+            onRetry: _retry,
+            onChat: () => openWhatsApp('Namaste BookMyPooja 🙏 I need help choosing a puja.'),
+          ),
       ],
     ]);
   }
@@ -523,6 +538,108 @@ class _WishlistPageState extends State<WishlistPage> {
           ),
         ),
       ]),
+    );
+  }
+}
+
+/// The Wishlist page with nothing to show: an empty wishlist invites the
+/// user to explore pujas; a failed load offers Retry instead.
+class _WishlistEmptyState extends StatelessWidget {
+  const _WishlistEmptyState({required this.failed, required this.onExplore, required this.onRetry, required this.onChat});
+  final bool failed;
+  final VoidCallback onExplore;
+  final VoidCallback onRetry;
+  final VoidCallback onChat;
+
+  static const _gold = Color(0xFFE6B422);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 36, bottom: 24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Column(children: [
+            SizedBox(
+              width: 150,
+              height: 150,
+              child: Stack(alignment: Alignment.center, children: [
+                Container(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(colors: [_gold.o(.28), AppColors.primary.o(.06), Colors.transparent], stops: const [0, .62, 1]),
+                  ),
+                ),
+                Container(
+                  width: 96,
+                  height: 96,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: _gold.o(.55), width: 2),
+                    boxShadow: [BoxShadow(color: AppColors.primary.o(.07), blurRadius: 24, spreadRadius: 2)],
+                  ),
+                  child: Icon(
+                    failed ? Icons.cloud_off_rounded : Icons.favorite_border_rounded,
+                    size: 44,
+                    color: failed ? AppColors.mutedForeground : AppColors.primary,
+                  ),
+                ),
+                if (!failed) ...[
+                  const Positioned(top: 18, right: 22, child: Icon(LucideIcons.sparkles, size: 20, color: _gold)),
+                  Positioned(bottom: 22, left: 20, child: Icon(LucideIcons.sparkle, size: 14, color: _gold.o(.8))),
+                ],
+              ]),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              failed ? "Couldn't load your wishlist" : 'Your wishlist is empty',
+              textAlign: TextAlign.center,
+              style: AppText.heading(size: 22, color: AppColors.foreground),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              failed
+                  ? 'Please check your internet connection and try again.'
+                  : 'Tap the heart on any puja to save it here, and book it whenever you are ready.',
+              textAlign: TextAlign.center,
+              style: AppText.body(size: 14, color: AppColors.mutedForeground, height: 1.5),
+            ),
+            const SizedBox(height: 24),
+            AppButton(
+              onPressed: failed ? onRetry : onExplore,
+              label: failed ? 'Retry' : 'Explore Pujas',
+              icon: failed ? LucideIcons.refreshCw : null,
+              trailingIcon: failed ? null : LucideIcons.arrowRight,
+              size: BtnSize.lg,
+              expand: true,
+              textStyle: AppText.body(size: 15, weight: FontWeight.w600),
+            ),
+            if (!failed) ...[
+              const SizedBox(height: 14),
+              GestureDetector(
+                onTap: onChat,
+                behavior: HitTestBehavior.opaque,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const WhatsAppIcon(size: 16, color: AppColors.whatsapp),
+                    const SizedBox(width: 8),
+                    Text.rich(
+                      TextSpan(children: [
+                        const TextSpan(text: 'Need help choosing? '),
+                        TextSpan(text: 'Chat with us', style: AppText.body(size: 14, weight: FontWeight.w600, color: AppColors.primary)),
+                      ]),
+                      style: AppText.body(size: 14, color: AppColors.mutedForeground),
+                    ),
+                  ]),
+                ),
+              ),
+            ],
+          ]),
+        ),
+      ),
     );
   }
 }
