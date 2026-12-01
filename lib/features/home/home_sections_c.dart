@@ -563,71 +563,74 @@ class _LiveBookingFeedState extends State<LiveBookingFeed> with SingleTickerProv
             width: w,
             child: Material(
               color: Colors.transparent,
+              // Flutter can't paint a rounded border whose sides differ in
+              // colour, so the card gets a uniform border and the 4px primary
+              // accent (`border-l-4 border-primary`) is drawn inside, clipped
+              // to the rounded corners.
               child: Container(
                 decoration: BoxDecoration(
                   color: AppColors.card,
                   borderRadius: BorderRadius.circular(12),
-                  border: const Border(
-                    left: BorderSide(color: AppColors.primary, width: 4),
-                    top: BorderSide(color: AppColors.border),
-                    right: BorderSide(color: AppColors.border),
-                    bottom: BorderSide(color: AppColors.border),
-                  ),
+                  border: Border.all(color: AppColors.border),
                   boxShadow: const [BoxShadow(color: Color(0x1A000000), blurRadius: 15, offset: Offset(0, 10), spreadRadius: -3)],
                 ),
-                padding: const EdgeInsets.fromLTRB(12, 12, 32, 12),
-                child: Stack(clipBehavior: Clip.none, children: [
-                  Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                    Row(children: [
-                      SizedBox(
-                        width: 8,
-                        height: 8,
-                        child: Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
-                          AnimatedBuilder(
-                            animation: _ping,
-                            builder: (_, _) => Transform.scale(
-                              scale: 1 + _ping.value,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: const Color(0xFF4ADE80).o(.75 * (1 - _ping.value)),
+                clipBehavior: Clip.antiAlias,
+                child: Container(
+                  decoration: const BoxDecoration(border: Border(left: BorderSide(color: AppColors.primary, width: 4))),
+                  padding: const EdgeInsets.fromLTRB(12, 12, 32, 12),
+                  child: Stack(clipBehavior: Clip.none, children: [
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      Row(children: [
+                        SizedBox(
+                          width: 8,
+                          height: 8,
+                          child: Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
+                            AnimatedBuilder(
+                              animation: _ping,
+                              builder: (_, _) => Transform.scale(
+                                scale: 1 + _ping.value,
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: const Color(0xFF4ADE80).o(.75 * (1 - _ping.value)),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                          Container(decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.green500)),
-                        ]),
-                      ),
-                      const SizedBox(width: 6),
-                      Text('LIVE', style: AppText.body(size: 10, weight: FontWeight.w600, color: AppColors.green600, letterSpacing: .5)),
-                    ]),
-                    const SizedBox(height: 4),
-                    Text.rich(
-                      TextSpan(children: [
-                        TextSpan(text: b['name'], style: const TextStyle(fontWeight: FontWeight.w600)),
-                        const TextSpan(text: ' booked a '),
-                        TextSpan(text: b['language'], style: const TextStyle(fontWeight: FontWeight.w500, color: AppColors.primary)),
-                        const TextSpan(text: ' priest for '),
-                        TextSpan(text: b['ritual'], style: const TextStyle(fontWeight: FontWeight.w500)),
-                        TextSpan(text: ' in ${b['city']}'),
+                            Container(decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.green500)),
+                          ]),
+                        ),
+                        const SizedBox(width: 6),
+                        Text('LIVE', style: AppText.body(size: 10, weight: FontWeight.w600, color: AppColors.green600, letterSpacing: .5)),
                       ]),
-                      style: AppText.body(size: 14, height: 1.35),
+                      const SizedBox(height: 4),
+                      Text.rich(
+                        TextSpan(children: [
+                          TextSpan(text: b['name'], style: const TextStyle(fontWeight: FontWeight.w600)),
+                          const TextSpan(text: ' booked a '),
+                          TextSpan(text: b['language'], style: const TextStyle(fontWeight: FontWeight.w500, color: AppColors.primary)),
+                          const TextSpan(text: ' priest for '),
+                          TextSpan(text: b['ritual'], style: const TextStyle(fontWeight: FontWeight.w500)),
+                          TextSpan(text: ' in ${b['city']}'),
+                        ]),
+                        style: AppText.body(size: 14, height: 1.35),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(b['timeAgo']!, style: AppText.body(size: 11, color: AppColors.mutedForeground)),
+                    ]),
+                    Positioned(
+                      right: -24,
+                      top: -4,
+                      child: GestureDetector(
+                        onTap: () => setState(() {
+                          _visible = false;
+                          _dismissed = true;
+                        }),
+                        child: const Icon(LucideIcons.x, size: 14, color: AppColors.mutedForeground),
+                      ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(b['timeAgo']!, style: AppText.body(size: 11, color: AppColors.mutedForeground)),
                   ]),
-                  Positioned(
-                    right: -24,
-                    top: -4,
-                    child: GestureDetector(
-                      onTap: () => setState(() {
-                        _visible = false;
-                        _dismissed = true;
-                      }),
-                      child: const Icon(LucideIcons.x, size: 14, color: AppColors.mutedForeground),
-                    ),
-                  ),
-                ]),
+                ),
               ),
             ),
           ),
