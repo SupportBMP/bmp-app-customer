@@ -20,6 +20,9 @@ final wishlistProvider = AsyncNotifierProvider<WishlistNotifier, Map<String, Str
 class WishlistNotifier extends AsyncNotifier<Map<String, String>> {
   static const _pageSize = 200;
 
+  /// Shown whenever a pooja leaves the wishlist (heart or Wishlist page).
+  static const removedMessage = 'Removed the item from wishlist';
+
   @override
   Future<Map<String, String>> build() async {
     // Reload when the user signs in or out.
@@ -92,7 +95,8 @@ class WishlistNotifier extends AsyncNotifier<Map<String, String>> {
       final r = await BmpApi.removeWishlist(entryId);
       final d = obj(r.data);
       if (r.statusCode == 200 && intOf(d['statusCode']) == 200) {
-        Toast.success(strOrNull(d['message']) ?? 'Removed from wishlist');
+        // Our own wording: the server says "Deleted the Item from Wishlist".
+        Toast.success(removedMessage);
       } else {
         state = AsyncData(before);
         Toast.show(str(d['error']));

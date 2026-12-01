@@ -311,7 +311,7 @@ class _WishlistPageState extends State<WishlistPage> {
       final r = await BmpApi.removeWishlist(id);
       final d = obj(r.data);
       if (r.statusCode == 200 && intOf(d['statusCode']) == 200) {
-        Toast.success('Wishlist item removed successfully');
+        Toast.success(WishlistNotifier.removedMessage);
         setState(() => _items = _items.where((w) => str(w['_id']) != id).toList());
         // Un-highlight this pooja's heart everywhere else in the app.
         if (mounted) ProviderScope.containerOf(context, listen: false).invalidate(wishlistProvider);
