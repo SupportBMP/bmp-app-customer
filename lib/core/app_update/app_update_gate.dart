@@ -28,6 +28,10 @@ class AppUpdateGate extends StatefulWidget {
   const AppUpdateGate({super.key, required this.child});
   final Widget child;
 
+  /// Where the status comes from; tests swap in a fake backend answer.
+  @visibleForTesting
+  static Future<AppUpdateStatus?> Function() fetchStatus = AppUpdateStatus.fetch;
+
   @override
   State<AppUpdateGate> createState() => _AppUpdateGateState();
 }
@@ -72,7 +76,7 @@ class _AppUpdateGateState extends State<AppUpdateGate> with WidgetsBindingObserv
     setState(() => _checking = true);
     // On a retry keep the spinner up briefly so it doesn't flash on and off.
     final results = await Future.wait<Object?>([
-      AppUpdateStatus.fetch(),
+      AppUpdateGate.fetchStatus(),
       if (isRetry) Future<void>.delayed(const Duration(milliseconds: 700)),
     ]);
     final status = results.first as AppUpdateStatus?;
