@@ -517,7 +517,19 @@ class _LiveBookingFeedState extends State<LiveBookingFeed> with SingleTickerProv
   void initState() {
     super.initState();
     _ping = AnimationController(vsync: this, duration: const Duration(seconds: 1))..repeat();
-    if (widget.latestOrders.isEmpty) return;
+    _start();
+  }
+
+  /// The homepage builds this before its data arrives (no orders yet), so
+  /// the timers start whenever orders first show up, not only at mount.
+  @override
+  void didUpdateWidget(LiveBookingFeed old) {
+    super.didUpdateWidget(old);
+    _start();
+  }
+
+  void _start() {
+    if (_initial != null || widget.latestOrders.isEmpty) return;
     _initial = Timer(const Duration(seconds: 8), () {
       _showNext();
       _interval = Timer.periodic(const Duration(seconds: 22), (_) => _showNext());
