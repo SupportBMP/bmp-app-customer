@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/api/bmp_api.dart';
@@ -16,6 +17,7 @@ import '../address/address_widgets.dart';
 import '../pooja/listing_widgets.dart';
 import '../pooja/pooja_detail_page.dart';
 import 'profile_page.dart';
+import 'wishlist_state.dart';
 
 String _poojaPath(String slug) =>
     '/${Cookies.get('language_name')?.toLowerCase()}/${Cookies.get('location_name')?.toLowerCase()}/pooja/$slug';
@@ -311,6 +313,8 @@ class _WishlistPageState extends State<WishlistPage> {
       if (r.statusCode == 200 && intOf(d['statusCode']) == 200) {
         Toast.success('Wishlist item removed successfully');
         setState(() => _items = _items.where((w) => str(w['_id']) != id).toList());
+        // Un-highlight this pooja's heart everywhere else in the app.
+        if (mounted) ProviderScope.containerOf(context, listen: false).invalidate(wishlistProvider);
       } else {
         Toast.error(str(d['error'], 'Error removing wishlist item'));
       }

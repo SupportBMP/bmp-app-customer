@@ -13,6 +13,7 @@ import '../../core/widgets/brand_icons.dart';
 import '../../core/widgets/motion.dart';
 import '../../core/widgets/site_image.dart';
 import '../festival/ornaments.dart';
+import '../user/wishlist_state.dart';
 
 /// Pooja detail page pieces ported from bmp_fe components/PoojaComponent/
 /// (PoojaGallery, RitualTimeline, PdpStickyBookBar, RecentBookingToast).
@@ -26,9 +27,10 @@ const pdpMutedInk = Color(0xFF7A4A3A);
 // ---------------------------------------------------------------------------
 
 class PoojaGallery extends StatefulWidget {
-  const PoojaGallery({super.key, required this.media, required this.onWishlist, required this.onShare});
+  const PoojaGallery({super.key, required this.media, required this.pooja, required this.onShare});
   final List<Json> media;
-  final VoidCallback onWishlist;
+  /// The pooja the heart saves to the wishlist.
+  final Json pooja;
   final VoidCallback onShare;
 
   @override
@@ -104,7 +106,7 @@ class _PoojaGalleryState extends State<PoojaGallery> with SingleTickerProviderSt
               right: 12,
               top: 30,
               child: Column(children: [
-                _PopButton(icon: LucideIcons.heart, label: 'Add to wishlist', onTap: widget.onWishlist),
+                WishlistHeartButton(pooja: widget.pooja, size: 38, iconSize: 18),
                 const SizedBox(height: 8),
                 _PopButton(icon: LucideIcons.share2, label: 'Share', onTap: widget.onShare),
               ]),
