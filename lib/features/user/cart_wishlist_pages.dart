@@ -302,6 +302,11 @@ class _WishlistPageState extends State<WishlistPage> {
       if (r.statusCode == 200 && intOf(d['statusCode']) == 200) {
         _items = objList(d['body']);
         _total = intOf(d['totalCount'], _items.length);
+      } else if (r.statusCode == 200) {
+        // BMP_BE answers an empty wishlist with HTTP 200 and
+        // {statusCode: 400, message: "No Items in Wishlist"}.
+        _items = [];
+        _total = 0;
       } else {
         failed = true;
       }
