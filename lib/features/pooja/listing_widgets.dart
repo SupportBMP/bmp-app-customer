@@ -443,26 +443,33 @@ class PaginationBar extends StatelessWidget {
     );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 32),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          square(onTap: currentPage == 1 ? null : () => _go(currentPage - 1), child: const Icon(LucideIcons.chevronLeft, size: 16)),
-          const SizedBox(width: 8),
-          for (final p in _pages())
-            if (p is String)
-              const SizedBox(width: 36, height: 36, child: Icon(LucideIcons.ellipsis, size: 16, color: AppColors.mutedForeground))
-            else
-              Transform.scale(
-                scale: p == currentPage ? 1.05 : 1,
-                child: square(
-                  active: p == currentPage,
-                  onTap: () => _go(p as int),
-                  child: Text('$p', style: AppText.body(size: 14, weight: FontWeight.w500)),
-                ),
-              ),
-          const SizedBox(width: 8),
-          square(onTap: currentPage == nPages ? null : () => _go(currentPage + 1), child: const Icon(LucideIcons.chevronRight, size: 16)),
-        ],
+      // Up to 9 buttons need ~376px; on narrower containers (the wishlist's
+      // 316px column) the bar scales down instead of overflowing.
+      child: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              square(onTap: currentPage == 1 ? null : () => _go(currentPage - 1), child: const Icon(LucideIcons.chevronLeft, size: 16)),
+              const SizedBox(width: 8),
+              for (final p in _pages())
+                if (p is String)
+                  const SizedBox(width: 36, height: 36, child: Icon(LucideIcons.ellipsis, size: 16, color: AppColors.mutedForeground))
+                else
+                  Transform.scale(
+                    scale: p == currentPage ? 1.05 : 1,
+                    child: square(
+                      active: p == currentPage,
+                      onTap: () => _go(p as int),
+                      child: Text('$p', style: AppText.body(size: 14, weight: FontWeight.w500)),
+                    ),
+                  ),
+              const SizedBox(width: 8),
+              square(onTap: currentPage == nPages ? null : () => _go(currentPage + 1), child: const Icon(LucideIcons.chevronRight, size: 16)),
+            ],
+          ),
+        ),
       ),
     );
   }

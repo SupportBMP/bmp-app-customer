@@ -275,7 +275,9 @@ class _WishlistPageState extends State<WishlistPage> {
   static const _perPage = 6;
   List<Json> _items = [];
   bool _loading = true;
-  int _total = 100;
+  // Starts empty: a failed fetch or a reply without totalCount must not
+  // invent pages (it used to start at 100, i.e. 17 empty pages).
+  int _total = 0;
   int _page = 1;
 
   @override
@@ -291,7 +293,7 @@ class _WishlistPageState extends State<WishlistPage> {
       if (r.statusCode == 200) {
         if (intOf(d['statusCode']) == 200) {
           _items = objList(d['body']);
-          _total = intOf(d['totalCount'], _total);
+          _total = intOf(d['totalCount'], _items.length);
         } else {
           Toast.show('Empty Wishlist');
         }
