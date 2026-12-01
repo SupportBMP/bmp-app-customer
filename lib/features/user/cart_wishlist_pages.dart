@@ -475,17 +475,20 @@ class _WishlistPageState extends State<WishlistPage> {
                   style: AppText.poppins(size: 12, color: AppColors.defaultText, height: 20 / 12)),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Row(children: [
-                  const StarRow(rating: 3),
-                  const SizedBox(width: 8),
-                  Text.rich(
-                    const TextSpan(children: [
-                      TextSpan(text: 'reviews'),
-                      TextSpan(text: ' 1.2k', style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.defaultText)),
-                    ]),
-                    style: AppText.poppins(size: 12, color: AppColors.slate400),
-                  ),
-                  const Spacer(),
+                // On a phone the card is ~200px wide, too narrow for stars,
+                // reviews and "Know More" in one row: "Know More" wraps below.
+                child: Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    const StarRow(rating: 3),
+                    const SizedBox(width: 8),
+                    Text.rich(
+                      const TextSpan(children: [
+                        TextSpan(text: 'reviews'),
+                        TextSpan(text: ' 1.2k', style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.defaultText)),
+                      ]),
+                      style: AppText.poppins(size: 12, color: AppColors.slate400),
+                    ),
+                  ]),
                   GestureDetector(
                     onTap: () => context.push('/${Cookies.get('language_name')}/${Cookies.get('location_name')}/pooja/${str(p['slug'])}'),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
