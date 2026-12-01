@@ -47,7 +47,11 @@ class WishlistNotifier extends AsyncNotifier<Map<String, String>> {
             if (poojaIdOf(w).isNotEmpty) poojaIdOf(w): str(w['_id']),
         };
       }
+      // BMP_BE answers an empty wishlist with HTTP 200 and
+      // {statusCode: 400, message: "No Items in Wishlist"}.
+      if (r.statusCode == 200) return {};
     } catch (_) {}
+    // Offline / server error: keep what we knew.
     return state.value ?? {};
   }
 
