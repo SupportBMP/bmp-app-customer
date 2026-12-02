@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/api/bmp_api.dart';
+import '../../core/utils/launch.dart';
+import '../../core/state/app_state.dart';
 import '../../core/storage/cookies.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
@@ -16,6 +18,7 @@ import '../../core/widgets/ui.dart';
 import '../address/address_widgets.dart';
 import '../pooja/listing_widgets.dart';
 import '../pooja/pooja_detail_page.dart';
+import 'wishlist_empty_state.dart';
 import 'profile_page.dart';
 import 'wishlist_state.dart';
 
@@ -277,8 +280,14 @@ class _WishlistPageState extends State<WishlistPage> {
   static const _perPage = 6;
   List<Json> _items = [];
   bool _loading = true;
-  int _total = 100;
+  // Starts empty: a failed fetch or a reply without totalCount must not
+  // invent pages (it used to start at 100, i.e. 17 empty pages).
+  int _total = 0;
   int _page = 1;
+
+  /// The last fetch failed (offline / server error): show Retry instead of
+  /// "your wishlist is empty".
+  bool _failed = false;
 
   @override
   void initState() {
@@ -287,24 +296,43 @@ class _WishlistPageState extends State<WishlistPage> {
   }
 
   Future<void> _fetch() async {
+    var failed = false;
     try {
       final r = await BmpApi.wishlist(_page, _perPage);
       final d = obj(r.data);
-      if (r.statusCode == 200) {
-        if (intOf(d['statusCode']) == 200) {
-          _items = objList(d['body']);
-          _total = intOf(d['totalCount'], _total);
-        } else {
-          Toast.show('Empty Wishlist');
-        }
+      if (r.statusCode == 200 && intOf(d['statusCode']) == 200) {
+        _items = objList(d['body']);
+        _total = intOf(d['totalCount'], _items.length);
+      } else if (r.statusCode == 200) {
+        // BMP_BE answers an empty wishlist with HTTP 200 and
+        // {statusCode: 400, message: "No Items in Wishlist"}.
+        _items = [];
+        _total = 0;
       } else {
-        Toast.show(str(d['error']));
+        failed = true;
       }
     } catch (_) {
-      Toast.error('Error fetching getUserWishlistApi');
+      failed = true;
     }
-    if (mounted) setState(() => _loading = false);
+    if (mounted) {
+      setState(() {
+        _loading = false;
+        _failed = failed;
+      });
+    }
   }
+
+  void _retry() {
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    _fetch();
+  }
+
+  void _explore() => context.push(
+        '/${Cookies.get('language_name') ?? defaultLanguageName}/${Cookies.get('location_name') ?? defaultLocationName}/pooja',
+      );
 
   Future<void> _remove(String id) async {
     try {
@@ -414,9 +442,10 @@ class _WishlistPageState extends State<WishlistPage> {
       if (_loading)
         const AppSpinner()
       else ...[
-        Row(children: [
-          Expanded(child: Text('My Wishlist (${_items.length})', style: AppText.poppins(weight: FontWeight.w500, color: AppColors.defaultText, height: 1.5))),
-        ]),
+        if (_items.isNotEmpty)
+          Row(children: [
+            Expanded(child: Text('My Wishlist (${_items.length})', style: AppText.poppins(weight: FontWeight.w500, color: AppColors.defaultText, height: 1.5))),
+          ]),
         PaginationBar(
           nPages: nPages,
           currentPage: _page,
@@ -431,20 +460,12 @@ class _WishlistPageState extends State<WishlistPage> {
         if (_items.isNotEmpty)
           for (final w in _items) _wishCard(w)
         else
-          Column(children: [
-            Text('No wishlist items', style: AppText.poppins(size: 20, weight: FontWeight.w500, color: AppColors.red600, height: 1.4)),
-            GestureDetector(
-              onTap: () => context.push('/${Cookies.get('language_name')}/${Cookies.get('location_name')}/pooja'),
-              child: Text.rich(
-                const TextSpan(children: [
-                  TextSpan(text: 'Kindly explore '),
-                  TextSpan(text: ' POOJA SERVICES', style: TextStyle(color: AppColors.bluntRed, fontWeight: FontWeight.w700)),
-                ]),
-                textAlign: TextAlign.center,
-                style: AppText.poppins(size: 20, weight: FontWeight.w500, color: AppColors.red600),
-              ),
-            ),
-          ]),
+          WishlistEmptyState(
+            failed: _failed,
+            onExplore: _explore,
+            onRetry: _retry,
+            onChat: () => openWhatsApp('Namaste BookMyPooja 🙏 I need help choosing a puja.'),
+          ),
       ],
     ]);
   }
