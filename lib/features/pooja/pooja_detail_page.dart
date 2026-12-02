@@ -139,25 +139,6 @@ class _PoojaDetailPageState extends ConsumerState<PoojaDetailPage> {
 
   bool get _modalOpen => !(ModalRoute.of(context)?.isCurrent ?? true);
 
-  Future<void> _wishlist(Json pooja) async {
-    final token = Cookies.get('accessToken');
-    if (token == null) {
-      Toast.show('You are not logged in. Please login to add items to wishlist ');
-      return;
-    }
-    try {
-      final r = await BmpApi.addToWishlist({'poojaId': pooja['_id']});
-      final d = obj(r.data);
-      if (r.statusCode == 201 && intOf(d['statusCode']) == 200) {
-        Toast.success(str(d['message']));
-      } else {
-        Toast.show(str(d['error']));
-      }
-    } catch (_) {
-      Toast.error('Error fetching wishlist API');
-    }
-  }
-
   void _share(_PdpData d) {
     final url = '${AppConfig.siteUrl}/${d.languageName}/${d.locationName}/pooja/${str(d.pooja?['slug'])}';
     openExternal(
@@ -287,7 +268,7 @@ class _PoojaDetailPageState extends ConsumerState<PoojaDetailPage> {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: PoojaGallery(media: media, onWishlist: () => _wishlist(p), onShare: () => _share(d)),
+            child: PoojaGallery(media: media, pooja: p, onShare: () => _share(d)),
           ),
           const SizedBox(height: 12),
           Padding(

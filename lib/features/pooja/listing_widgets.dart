@@ -8,11 +8,9 @@ import '../../core/theme/app_text.dart';
 import '../../core/utils/format.dart';
 import '../../core/utils/json.dart';
 import '../../core/utils/nav.dart';
-import '../../core/api/bmp_api.dart';
 import '../../core/config.dart';
 import '../../core/storage/cookies.dart';
 import '../../core/utils/launch.dart';
-import '../../core/widgets/toast.dart';
 import '../../core/widgets/form_fields.dart';
 import '../../core/widgets/motion.dart';
 import '../../core/widgets/site_image.dart';
@@ -21,6 +19,7 @@ import '../../core/widgets/ui.dart';
 import '../festival/festival_state.dart';
 import '../festival/festival_widgets.dart';
 import '../festival/ornaments.dart';
+import '../user/wishlist_state.dart';
 
 // ---------------------------------------------------------------------------
 // PoojaImageBoxComponent.jsx (mobile: no hover actions, image contained)
@@ -75,12 +74,7 @@ class PoojaCard extends StatelessWidget {
                         right: 6,
                         bottom: 6,
                         child: Column(children: [
-                          _CardAction(
-                            icon: LucideIcons.heart,
-                            label: 'Add to wishlist',
-                            pop: true,
-                            onTap: () => addPoojaToWishlist(pooja),
-                          ),
+                          WishlistHeartButton(pooja: pooja),
                           const SizedBox(height: 6),
                           _CardAction(icon: LucideIcons.share2, label: 'Share on WhatsApp', onTap: _share),
                         ]),
@@ -162,32 +156,14 @@ int swirlHash(String seed) {
   return h;
 }
 
-Future<void> addPoojaToWishlist(Json pooja) async {
-  if (Cookies.get('accessToken') == null) {
-    Toast.show('You are not logged in. Please login to add items to wishlist ');
-    return;
-  }
-  try {
-    final r = await BmpApi.addToWishlist({'poojaId': pooja['_id']});
-    final d = obj(r.data);
-    if (r.statusCode == 201 && intOf(d['statusCode']) == 200) {
-      Toast.success(str(d['message']));
-    } else {
-      Toast.show(str(d['error']));
-    }
-  } catch (_) {
-    Toast.error('Error fetching wishlist API');
-  }
-}
-
-/// Wishlist / share bubble on the card image — always visible (they were
-/// hover-only on the web, so phone users never saw them). The heart pops.
+/// Share bubble on the card image — always visible (it was hover-only on the
+/// web, so phone users never saw it). The wishlist heart is
+/// [WishlistHeartButton].
 class _CardAction extends StatefulWidget {
-  const _CardAction({required this.icon, required this.label, required this.onTap, this.pop = false});
+  const _CardAction({required this.icon, required this.label, required this.onTap});
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  final bool pop;
 
   @override
   State<_CardAction> createState() => _CardActionState();
@@ -209,7 +185,7 @@ class _CardActionState extends State<_CardAction> with SingleTickerProviderState
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () {
-            if (widget.pop && !reduceMotion(context)) _c.forward(from: 0);
+            if (!reduceMotion(context)) _c.forward(from: 0);
             widget.onTap();
           },
           child: Container(
