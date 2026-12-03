@@ -207,6 +207,12 @@ class _AuthPageState extends ConsumerState<AuthPage> {
           Toast.success('Please complete your profile');
           setState(() => _showAdditional = true);
         } else {
+          // Existing user: the /auth response already has their details.
+          _sendLoginLead(
+            fullName: str(u['userName']),
+            pooja: 'Logged in with Android',
+            enquiry: 'Existing user logged in via Android app',
+          );
           Toast.success('Login successful');
           _goRedirect();
         }
@@ -224,6 +230,24 @@ class _AuthPageState extends ConsumerState<AuthPage> {
     }
   }
 
+  /// Sends the sign-up / login lead to TeleCRM (`/pooja-leads/crm/generic`).
+  /// Fire-and-forget: a CRM failure must never block the user from signing in.
+  void _sendLoginLead({required String fullName, required String pooja, required String enquiry}) {
+    final body = {
+      'phone': _phone,
+      'fullName': fullName.trim(),
+      'enquiry': enquiry,
+      'pooja-enquired': pooja,
+      'source': 'BMP-Android',
+    };
+    unawaited(
+      BmpApi.postGlobalLeadCapture(body).then(
+        (r) => debugPrint('TELECRM LEAD: http=${r.statusCode} body=$body'),
+        onError: (Object e) => debugPrint('TELECRM LEAD failed: $e'),
+      ),
+    );
+  }
+
   Future<void> _finish() async {
     final name = _form['userName']!.trim();
     if (name.isEmpty) return Toast.error('Name is required');
@@ -234,6 +258,16 @@ class _AuthPageState extends ConsumerState<AuthPage> {
       final r = await BmpApi.updateUser({'userName': _form['userName'], 'gender': _form['gender'], 'dob': _form['dob'], 'email': ''});
       final d = obj(r.data);
       if (r.statusCode == 201 && intOf(d['statusCode']) == 200) {
+        // New user: send the lead only once the profile is complete.
+        _sendLoginLead(
+          fullName: name,
+          pooja: 'Signed up After Logged in with Android',
+          enquiry: [
+            'New user signed up via Android app',
+            'Gender: ${_form['gender']}',
+            if (_form['dob']!.isNotEmpty) 'DOB: ${_form['dob']}',
+          ].join(' | '),
+        );
         Toast.success(strOrNull(d['message']) ?? 'Profile updated successfully');
         _goRedirect();
       } else {

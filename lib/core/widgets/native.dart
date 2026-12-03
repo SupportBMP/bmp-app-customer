@@ -65,7 +65,7 @@ Future<T?> showNativePicker<T>(
             ),
           const Divider(height: 1),
           Flexible(
-            child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 8), children: [
+            child: ListView(shrinkWrap: true, padding: EdgeInsets.only(top: 8, bottom: 8 + MediaQuery.viewPaddingOf(ctx).bottom), children: [
               for (final o in options)
                 ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 24),

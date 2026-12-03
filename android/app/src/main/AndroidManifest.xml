@@ -7,7 +7,7 @@
 
     <application
         android:label="BookMyPooja"
-        android:name="${applicationName}"
+        android:name=".BmpApplication"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round">
         <activity
@@ -38,6 +38,18 @@
         <meta-data
             android:name="com.google.android.geo.API_KEY"
             android:value="${googleMapsApiKey}" />
+        <!-- FCM: messages without a channel / icon (and the ones sent while the
+             app is in the background or killed) use these. The channel is
+             created with high importance in BmpApplication so it pops up. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="bmp_updates" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_notification" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notification_color" />
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

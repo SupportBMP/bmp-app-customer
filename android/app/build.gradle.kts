@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -62,6 +63,31 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+    }
+}
+
+// Release builds must be made with `--dart-define-from-file=env/prod.json`.
+// Without it `String.fromEnvironment` compiles to "" and the app ships with
+// no Razorpay key: Place Order then silently never opens checkout (that is
+// what happened to 1.0.2 (6)). Flutter hands the defines to Gradle as the
+// `dart-defines` property: comma-separated, each base64 "KEY=value".
+val requiredReleaseDefines = listOf("RAZORPAY_KEY", "GOOGLE_API_KEY", "SANITY_PROJECT_ID")
+gradle.taskGraph.whenReady {
+    val isRelease = allTasks.any { it.project == project && it.name.contains("Release") }
+    if (!isRelease) return@whenReady
+    val defines = (project.findProperty("dart-defines") as String?).orEmpty()
+        .split(',')
+        .filter { it.isNotBlank() }
+        .mapNotNull { d: String ->
+            runCatching { Base64.getDecoder().decode(d).toString(Charsets.UTF_8) }.getOrNull()
+        }
+        .associate { it.substringBefore('=') to it.substringAfter('=', "") }
+    val missing = requiredReleaseDefines.filter { defines[it].isNullOrBlank() }
+    if (missing.isNotEmpty()) {
+        throw GradleException(
+            "Release build is missing ${missing.joinToString()}. " +
+                "Build with: flutter build appbundle --release --dart-define-from-file=env/prod.json",
+        )
     }
 }
 

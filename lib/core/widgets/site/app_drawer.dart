@@ -599,7 +599,9 @@ Future<void> showAccountSheet(BuildContext context, WidgetRef ref) async {
         title: Text('Log out', style: AppText.body(size: 15, weight: FontWeight.w500, color: AppColors.destructive)),
         onTap: () => logout(ctx),
       ),
-      const SizedBox(height: 8),
+      // useSafeArea only guards the top; keep "Log out" above the Android
+      // navigation bar (3-button / gesture) on edge-to-edge devices.
+      SizedBox(height: 8 + MediaQuery.viewPaddingOf(ctx).bottom),
     ])),
   );
 }

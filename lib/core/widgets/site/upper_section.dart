@@ -9,6 +9,7 @@ import '../../theme/app_text.dart';
 import '../../utils/json.dart';
 import '../site_image.dart';
 import 'app_drawer.dart';
+import 'notification_bell.dart';
 import 'preferences_sheet.dart';
 import 'search_screen.dart';
 import 'user_menu.dart';
@@ -148,6 +149,8 @@ class _UpperSectionState extends ConsumerState<UpperSection> {
                     ),
                   ),
                 ),
+                // Signed-in only: the list is per account and cleared on logout.
+                if (ref.watch(authProvider).value != null) const NotificationBell(),
                 const UserMenu(),
               ],
             ),

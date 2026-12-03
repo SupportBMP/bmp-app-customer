@@ -13,7 +13,8 @@ import '../../core/theme/app_text.dart';
 import '../../core/utils/json.dart';
 import '../../core/utils/launch.dart';
 import '../../core/utils/nav.dart';
-import '../../core/utils/razorpay.dart';
+import '../../core/utils/payment_flow.dart';
+import '../../core/widgets/payment_progress.dart';
 import '../../core/widgets/site_image.dart';
 import '../../core/widgets/toast.dart';
 import '../address/address_widgets.dart';
@@ -76,6 +77,12 @@ class _InlineCheckout extends StatefulWidget {
 class _InlineCheckoutState extends State<_InlineCheckout> {
   int _step = 1;
   bool _loading = false;
+
+  /// Payment progress for the overlay; null when no payment is running.
+  PaymentStage? _payStage;
+
+  /// The last payment problem, shown above Place Order.
+  ({String message, bool info})? _payError;
 
   // Step 1
   bool _bmpDate = false;
@@ -454,46 +461,50 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
   // ── Place order ───────────────────────────────────────────────────────────────
   Future<void> _placeOrder() async {
     final cart = _cart;
-    if (cart == null) return;
-    setState(() => _loading = true);
+    if (cart == null || _payStage != null) return;
     final amounts = _amounts;
+    final cartId = str(cart['_id']);
+    setState(() {
+      _loading = true;
+      _payError = null;
+    });
     try {
-      final o = await BmpApi.createPaymentOrder(
-        receipt: '',
-        cartId: str(cart['_id']),
-        type: _payType,
-        amount: amounts.total,
-        extraDetailsByUser: _extraNotes.text,
-        address: _pickedAddress?['_id'],
-      );
-      final od = obj(o.data);
-      if (intOf(od['statusCode']) == 200) {
-        final rzpOrderId = str(pick(od, ['body', 'initiatedRazorPayOrderId']));
-        final orderId = str(pick(od, ['body', '_doc', '_id']));
-        final paid = await displayRazorpay(amount: (amounts.total * 100).round(), razorpayOrderId: rzpOrderId, userData: _user);
-        final v = await BmpApi.verifyPayment(
+      final order = await runPayment(
+        createOrder: () => BmpApi.createPaymentOrder(
+          receipt: '',
+          cartId: cartId,
+          type: _payType,
+          amount: amounts.total,
+          extraDetailsByUser: _extraNotes.text,
+          address: _pickedAddress?['_id'],
+        ),
+        readOrder: (d) => PaymentOrder(
+          razorpayOrderId: str(pick(d, ['body', 'initiatedRazorPayOrderId'])),
+          orderId: str(pick(d, ['body', '_doc', '_id'])),
+          amountPaise: (amounts.total * 100).round(),
+        ),
+        verify: (o, paid) => BmpApi.verifyPayment(
           razorPayPaymentId: paid.paymentId,
-          razorPayOrderId: rzpOrderId,
+          razorPayOrderId: o.razorpayOrderId,
           razorPaySignature: paid.signature,
-          cartId: str(cart['_id']),
-          orderId: orderId,
-        );
-        if (intOf(obj(v.data)['statusCode']) == 200) {
-          Toast.success('Booking confirmed! 🙏');
-          if (!mounted) return;
-          Navigator.of(context).pop();
-          if (!widget.parentContext.mounted) return;
-          showBookingSuccess(widget.parentContext, orderId: orderId);
-          return;
-        }
-        Toast.error('Payment verification failed. Please contact support.');
-      } else {
-        Toast.error(strOrNull(od['message']) ?? 'Order creation failed');
+          cartId: cartId,
+          orderId: o.orderId ?? '',
+        ),
+        onStage: (s) {
+          if (mounted) setState(() => _payStage = s);
+        },
+        userData: _user,
+      );
+      Toast.success('Booking confirmed! 🙏');
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      if (!widget.parentContext.mounted) return;
+      showBookingSuccess(widget.parentContext, orderId: order.orderId ?? '');
+    } on PaymentError catch (e) {
+      // Shown inside the sheet: a toast would sit behind it.
+      if (mounted && e.message != null) {
+        setState(() => _payError = (message: e.message!, info: e.paidUnconfirmed));
       }
-    } on RazorpayFailure catch (e) {
-      if (e.toast != null) Toast.error(e.toast!);
-    } catch (_) {
-      Toast.error('Payment failed. Please try again.');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -505,28 +516,31 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
     final mq = MediaQuery.of(context);
     return Padding(
       padding: EdgeInsets.only(bottom: mq.viewInsets.bottom),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: mq.size.height * .95),
-        child: Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            _header(),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: switch (_step) {
-                  1 => _step1(),
-                  2 => _step2(),
-                  _ => _step3(),
-                },
-              ),
+      child: PaymentProgressOverlay(
+        stage: _payStage,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: mq.size.height * .95),
+          child: Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
             ),
-            _footer(mq.padding.bottom),
-          ]),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              _header(),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: switch (_step) {
+                    1 => _step1(),
+                    2 => _step2(),
+                    _ => _step3(),
+                  },
+                ),
+              ),
+              _footer(mq.padding.bottom),
+            ]),
+          ),
         ),
       ),
     );
@@ -1442,6 +1456,8 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
             ),
           ]),
         if (_step == 3) ...[
+          if (_payError case final err?)
+            PaymentNotice(message: err.message, info: err.info, onClose: () => setState(() => _payError = null)),
           _maroonButton(_loading ? 'Processing…' : '🙏 Place Order — ₹${_money(_amounts.total)}', _loading ? null : _placeOrder,
               height: 52, radius: 16, expand: true),
           GestureDetector(

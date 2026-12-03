@@ -14,14 +14,16 @@ import '../storage/cookies.dart';
 import '../utils/json.dart';
 import '../utils/launch.dart';
 import '../widgets/toast.dart';
+import 'notification_inbox.dart';
 
 /// Runs in its own isolate when a message arrives while the app is in the
-/// background or terminated. Messages with a `notification` block are shown
-/// by the OS itself, so there is nothing to draw here; the handler only has to
-/// exist (and be a top-level entry point) for FCM to deliver data messages.
+/// background or terminated. Messages with a `notification` block are drawn
+/// by the OS itself (heads-up, on the high-importance `bmp_updates` channel
+/// created in BmpApplication.kt); here we only add it to the bell's list.
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp();
+  await NotificationInbox.recordInBackground(message);
 }
 
 /// FCM device token lifecycle for Android and iOS (BMP-16).
@@ -36,8 +38,9 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 ///   next account to sign in gets a fresh one.
 ///
 /// * [attachRouter] once the router exists: notification taps (background
-///   and terminated) open `data.link`; messages arriving while the app is
-///   open show an in-app banner (iOS also shows the system banner).
+///   and terminated) open `data.route`; messages arriving while the app is
+///   open show a tappable in-app banner (iOS shows the system banner).
+///   Every message also goes into [NotificationInbox] (the header's bell).
 ///
 /// Android stores the token on the user as `androidDeviceToken`: sent with
 /// the OTP login, filled in on app start when empty, updated on refresh.
@@ -53,7 +56,8 @@ class PushNotifications {
 
   bool _enabled = false;
   GoRouter? _router;
-  RemoteMessage? _pendingOpen;
+  String? _pendingLink;
+  AppLifecycleListener? _lifecycle;
   bool _signedIn = false;
 
   /// FCM token + access token last registered, to skip identical calls.
@@ -66,6 +70,11 @@ class PushNotifications {
   FirebaseMessaging get _messaging => FirebaseMessaging.instance;
 
   Future<void> init() async {
+    // The bell's list works even when Firebase is off (it stays empty).
+    await NotificationInbox.instance.reload();
+    // Messages that arrived while in the background were written to the
+    // inbox file by the background isolate.
+    _lifecycle ??= AppLifecycleListener(onResume: NotificationInbox.instance.reload);
     try {
       await Firebase.initializeApp();
     } catch (e) {
@@ -99,7 +108,8 @@ class PushNotifications {
     FirebaseMessaging.onMessageOpenedApp.listen(_openMessage);
     // Tapped while the app was terminated: opened once the router is attached.
     try {
-      _pendingOpen = await _messaging.getInitialMessage();
+      final initial = await _messaging.getInitialMessage();
+      if (initial != null) _openMessage(initial);
     } catch (e) {
       debugPrint('[push] getInitialMessage failed: $e');
     }
@@ -107,52 +117,75 @@ class PushNotifications {
 
   void attachRouter(GoRouter router) {
     _router = router;
-    final pending = _pendingOpen;
-    _pendingOpen = null;
+    final pending = _pendingLink;
+    _pendingLink = null;
     if (pending != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _openMessage(pending));
+      // After the first frame, so the initial route is in place to go back to.
+      WidgetsBinding.instance.addPostFrameCallback((_) => openRoute(pending));
     }
   }
 
   void _onForegroundMessage(RemoteMessage message) {
-    final n = message.notification;
-    if (n == null) return;
+    final item = InboxNotification.fromMessage(message);
+    if (item == null) return;
+    NotificationInbox.instance.add(item);
     // iOS already shows the system banner (presentation options above).
     if (!kIsWeb && Platform.isIOS) return;
-    final link = message.data['link'] as String?;
+    final route = item.route;
     Toast.notification(
-      n.title ?? '',
-      n.body ?? '',
-      onOpen: link == null || link.isEmpty ? null : () => _openLink(link),
+      item.title,
+      item.body,
+      onOpen: () {
+        NotificationInbox.instance.markRead(item.id);
+        if (route != null) openRoute(route);
+      },
     );
   }
 
+  /// A tap on the system notification (app in background or killed).
   void _openMessage(RemoteMessage message) {
-    final link = message.data['link'];
-    if (link is String && link.isNotEmpty) _openLink(link);
+    final item = InboxNotification.fromMessage(message, read: true);
+    if (item != null) NotificationInbox.instance.add(item);
+    final route = InboxNotification.routeOf(message.data);
+    if (route != null) openRoute(route);
   }
 
   /// Same rules as `goHref`: site paths and bookmypoojaonline.com URLs open
-  /// in the app, other URLs open externally.
-  void _openLink(String link) {
-    final router = _router;
+  /// in the app, other URLs open externally. Before the router exists the
+  /// link is kept and opened by [attachRouter].
+  void openRoute(String link) {
     if (link.startsWith('http')) {
       final uri = Uri.tryParse(link);
       final host = uri?.host ?? '';
       if (host == 'bookmypoojaonline.com' || host == 'www.bookmypoojaonline.com') {
         final path = uri!.path.isEmpty ? '/' : uri.path;
         final query = uri.hasQuery ? '?${uri.query}' : '';
-        if (router != null) router.push('$path$query');
+        _push('$path$query');
         return;
       }
       openExternal(link);
       return;
     }
+    _push(link.startsWith('/') ? link : '/$link');
+  }
+
+  void _push(String path) {
+    final router = _router;
     if (router == null) {
-      _pendingOpen = RemoteMessage(data: {'link': link});
+      _pendingLink = path;
       return;
     }
-    router.push(link.startsWith('/') ? link : '/$link');
+    // Opening the same page again (e.g. a second update for the order on
+    // screen) replaces it so it reloads instead of stacking duplicates.
+    String? current;
+    try {
+      current = router.state.uri.toString();
+    } catch (_) {}
+    if (current == path) {
+      router.pushReplacement(path);
+    } else {
+      router.push(path);
+    }
   }
 
   /// [user] is `authProvider`'s value: null when signed out, `{}` when the
@@ -273,6 +306,8 @@ class PushNotifications {
   /// Call with the access token that is about to be dropped.
   Future<void> unregister(String? accessToken) async {
     _signedIn = false;
+    // The list belongs to the account that received it.
+    await NotificationInbox.instance.clear();
     if (!_enabled) return;
     final token = _registeredToken;
     _registeredToken = null;

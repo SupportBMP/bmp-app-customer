@@ -13,9 +13,10 @@ import '../../core/utils/format.dart';
 import '../../core/utils/json.dart';
 import '../../core/utils/launch.dart';
 import '../../core/utils/nav.dart';
-import '../../core/utils/razorpay.dart';
+import '../../core/utils/payment_flow.dart';
 import '../../core/widgets/fieldset.dart';
 import '../../core/widgets/otp.dart';
+import '../../core/widgets/payment_progress.dart';
 import '../../core/widgets/site/site_page.dart';
 import '../../core/widgets/site_image.dart';
 import '../../core/widgets/toast.dart';
@@ -40,6 +41,9 @@ class _CartCheckoutPageState extends ConsumerState<CartCheckoutPage> {
   Json _user = {};
   Json? _defaultAddress;
   bool _loading = false;
+
+  /// Payment progress for the overlay; null when no payment is running.
+  PaymentStage? _payStage;
   bool _isEpooja = false;
   bool _isPhoneVerified = false;
   String _notes = '';
@@ -292,41 +296,39 @@ class _CartCheckoutPageState extends ConsumerState<CartCheckoutPage> {
   }
 
   Future<void> _placeOrder(String type, double amount) async {
+    if (_payStage != null) return;
+    final cartId = str(_cart['_id']);
     try {
-      final r = await BmpApi.createPaymentOrder(
-        receipt: '',
-        cartId: str(_cart['_id']),
-        type: type == 'fullPayment' ? 'full' : 'partial',
-        amount: amount,
-        extraDetailsByUser: _notes,
-        address: _defaultAddress?['_id'],
-      );
-      final d = obj(r.data);
-      if (r.statusCode == 201 && intOf(d['statusCode']) == 200) {
-        final rzp = str(pick(d, ['body', 'initiatedRazorPayOrderId']));
-        final orderId = str(pick(d, ['body', '_doc', '_id']));
-        final paid = await displayRazorpay(amount: amount.toInt() * 100, razorpayOrderId: rzp);
-        final v = await BmpApi.verifyPayment(
+      final order = await runPayment(
+        createOrder: () => BmpApi.createPaymentOrder(
+          receipt: '',
+          cartId: cartId,
+          type: type == 'fullPayment' ? 'full' : 'partial',
+          amount: amount,
+          extraDetailsByUser: _notes,
+          address: _defaultAddress?['_id'],
+        ),
+        readOrder: (d) => PaymentOrder(
+          razorpayOrderId: str(pick(d, ['body', 'initiatedRazorPayOrderId'])),
+          orderId: str(pick(d, ['body', '_doc', '_id'])),
+          amountPaise: (amount * 100).round(),
+        ),
+        verify: (o, paid) => BmpApi.verifyPayment(
           razorPayPaymentId: paid.paymentId,
-          razorPayOrderId: rzp,
+          razorPayOrderId: o.razorpayOrderId,
           razorPaySignature: paid.signature,
-          cartId: str(_cart['_id']),
-          orderId: orderId,
-        );
-        if (v.statusCode == 201 && intOf(obj(v.data)['statusCode']) == 200) {
-          Toast.show('Payment Verified Successfully');
-          if (mounted) showBookingSuccess(context, orderId: orderId);
-        } else {
-          Toast.show('Error Placing Order');
-        }
-      } else {
-        Toast.error('Error Placing Order');
-      }
-    } on RazorpayFailure catch (e) {
+          cartId: cartId,
+          orderId: o.orderId ?? '',
+        ),
+        onStage: (s) {
+          if (mounted) setState(() => _payStage = s);
+        },
+      );
+      Toast.success('Payment Verified Successfully');
+      if (mounted) showBookingSuccess(context, orderId: order.orderId ?? '');
+    } on PaymentError catch (e) {
       // A dismissed checkout shows nothing, like the website.
-      if (e.toast != null) Toast.error(e.toast!);
-    } catch (_) {
-      Toast.error('Error Placing Order');
+      if (e.message != null) e.paidUnconfirmed ? Toast.show(e.message!) : Toast.error(e.message!);
     }
   }
 
@@ -344,7 +346,9 @@ class _CartCheckoutPageState extends ConsumerState<CartCheckoutPage> {
     final gst = double.parse(numOf(amountObj['gstAmount']).toStringAsFixed(2));
     final total = base + gst;
 
-    return SitePage(
+    return PaymentProgressOverlay(
+      stage: _payStage,
+      child: SitePage(
       loading: _loading,
       bottomBar: hasPooja ? _placeOrderBar(total, canPlace, type) : null,
       children: [
@@ -438,6 +442,7 @@ class _CartCheckoutPageState extends ConsumerState<CartCheckoutPage> {
           ]),
         ),
       ],
+      ),
     );
   }
 

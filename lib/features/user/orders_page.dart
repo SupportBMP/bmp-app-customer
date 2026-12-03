@@ -10,9 +10,10 @@ import '../../core/state/app_state.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/utils/json.dart';
-import '../../core/utils/razorpay.dart';
+import '../../core/utils/payment_flow.dart';
 import '../../core/widgets/form_fields.dart';
 import '../../core/widgets/site_image.dart';
+import '../../core/widgets/payment_progress.dart';
 import '../../core/widgets/toast.dart';
 import '../pooja/listing_widgets.dart';
 import '../pooja/pooja_detail_page.dart';
@@ -37,6 +38,9 @@ class _OrdersPageState extends State<OrdersPage> {
   int _total = 0;
   int _page = 1;
   bool _loading = false;
+
+  /// Payment progress for the overlay; null when no payment is running.
+  PaymentStage? _payStage;
   String? _error;
 
   @override
@@ -88,34 +92,38 @@ class _OrdersPageState extends State<OrdersPage> {
       Toast.error('Invalid order data');
       return;
     }
-    setState(() => _loading = true);
+    if (_payStage != null) return;
     try {
-      final r = await BmpApi.createRemainingPaymentOrder(receipt);
-      final d = obj(r.data);
-      if (r.statusCode != 201 || intOf(d['statusCode']) != 200) throw Exception('Failed to create payment order');
-      final rzp = str(pick(d, ['body', 'initiatedRazorPayOrderId']));
-      final paid = await displayRazorpay(amount: intOf(pick(d, ['body', 'amount'])), razorpayOrderId: rzp);
-      final v = await BmpApi.verifyPayment(
-          razorPayPaymentId: paid.paymentId, razorPayOrderId: rzp, razorPaySignature: paid.signature, orderId: id);
-      if (v.statusCode == 201 && intOf(obj(v.data)['statusCode']) == 200) {
-        Toast.success('Payment successful!');
-        await _fetch();
-      } else {
-        throw Exception('Payment verification failed');
-      }
-    } on RazorpayFailure catch (e) {
-      Toast.error(e.toast ?? 'Payment was cancelled');
-    } catch (e) {
-      Toast.error(e.toString().replaceFirst('Exception: ', ''));
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      await runPayment(
+        createOrder: () => BmpApi.createRemainingPaymentOrder(receipt),
+        readOrder: (d) => PaymentOrder(
+          razorpayOrderId: str(pick(d, ['body', 'initiatedRazorPayOrderId'])),
+          amountPaise: intOf(pick(d, ['body', 'amount'])),
+          orderId: id,
+        ),
+        verify: (o, paid) => BmpApi.verifyPayment(
+            razorPayPaymentId: paid.paymentId,
+            razorPayOrderId: o.razorpayOrderId,
+            razorPaySignature: paid.signature,
+            orderId: id),
+        onStage: (s) {
+          if (mounted) setState(() => _payStage = s);
+        },
+      );
+      Toast.success('Payment successful!');
+      await _fetch();
+    } on PaymentError catch (e) {
+      if (e.message != null) e.paidUnconfirmed ? Toast.show(e.message!) : Toast.error(e.message!);
+      if (e.paidUnconfirmed) await _fetch();
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final nPages = (_total / _perPage).ceil();
-    return UserShell(padding: EdgeInsets.zero, children: [
+    return PaymentProgressOverlay(
+      stage: _payStage,
+      child: UserShell(padding: EdgeInsets.zero, children: [
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         decoration: const BoxDecoration(
@@ -221,7 +229,8 @@ class _OrdersPageState extends State<OrdersPage> {
                           ),
                       ]),
       ),
-    ]);
+    ]),
+    );
   }
 }
 
