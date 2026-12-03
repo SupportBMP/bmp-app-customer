@@ -8,10 +8,12 @@ import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart
 import 'package:go_router/go_router.dart';
 
 import '../../core/api/bmp_api.dart';
+import '../../core/config.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/utils/json.dart';
 import '../../core/utils/launch.dart';
+import '../../core/utils/leads.dart';
 import '../../core/widgets/fieldset.dart';
 import '../../core/widgets/html_content.dart';
 import '../../core/widgets/site/site_page.dart';
@@ -376,6 +378,61 @@ class _ContactUsPageState extends State<ContactUsPage> {
 
   bool get _valid => _specs.entries.where((e) => boolOf(e.value['required'])).every((e) => _form[e.key]!.isNotEmpty);
 
+  bool _submitting = false;
+
+  /// Bumped after a successful send so the fields rebuild empty.
+  int _formGeneration = 0;
+
+  /// The website's button stops at validation and never sends anything; the
+  /// app sends the enquiry like its other lead forms (CRM lead + pooja-leads).
+  Future<void> _submit() async {
+    if (!_valid) {
+      Toast.error('Please fill all the required fields');
+      return;
+    }
+    if (!isValidIndianMobile(_form['phone']!.trim())) {
+      Toast.error('Please enter a valid 10-digit mobile number');
+      return;
+    }
+    if (_submitting) return;
+    setState(() => _submitting = true);
+    const path = '/contact-us';
+    try {
+      try {
+        await BmpApi.postGlobalLeadCapture({
+          ...createCrmLeadEnquiryBody({
+            'name': _form['fullName'],
+            'phone': _form['phone']!.trim(),
+            if (_form['email']!.isNotEmpty) 'email': _form['email'],
+            if (_form['enquiry']!.isNotEmpty) 'enquiry': _form['enquiry'],
+          }),
+          'webPageLink': '${AppConfig.siteUrl}$path',
+        });
+      } catch (_) {}
+      final r = await BmpApi.postEnquiry({
+        'unstructuredData': jsonEncode(_form.map((k, v) => MapEntry(k, {'value': v}))),
+        'leadType': 1,
+        'referenceFrom': path,
+      });
+      final d = obj(r.data);
+      if (r.statusCode == 201 && intOf(d['statusCode']) == 200) {
+        Toast.success(strOrNull(d['message']) ?? 'Thank you! Our team will get back to you shortly.');
+        if (mounted) {
+          setState(() {
+            _form.updateAll((_, _) => '');
+            _formGeneration++;
+          });
+        }
+      } else {
+        Toast.error(strOrNull(d['message']) ?? 'Something went wrong');
+      }
+    } catch (_) {
+      Toast.error('Could not send your enquiry. Please try again or call us.');
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
   Widget _svg(String path) => SvgPicture.string(
         '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="#8A1C23" stroke-width="2">$path</svg>',
         width: 24,
@@ -418,17 +475,23 @@ class _ContactUsPageState extends State<ContactUsPage> {
                   for (final e in _specs.entries)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: DynamicFormField(spec: e.value, value: _form[e.key]!, onChanged: (v) => setState(() => _form[e.key] = v)),
+                      child: DynamicFormField(
+                        key: ValueKey('${e.key}-$_formGeneration'),
+                        spec: e.value,
+                        value: _form[e.key]!,
+                        onChanged: (v) => setState(() => _form[e.key] = v),
+                      ),
                     ),
                   GestureDetector(
-                    onTap: () {
-                      if (!_valid) Toast.error('Please fill all the required fields');
-                    },
+                    onTap: _submit,
                     child: Container(
                       height: 40,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(color: _valid ? AppColors.bluntRed : AppColors.gray400, borderRadius: BorderRadius.circular(8)),
-                      child: Text('Submit Enquiry', style: AppText.poppins(color: _valid ? Colors.white : AppColors.gray50)),
+                      child: Text(
+                        _submitting ? 'Submitting...' : 'Submit Enquiry',
+                        style: AppText.poppins(color: _valid ? Colors.white : AppColors.gray50),
+                      ),
                     ),
                   ),
                 ]),

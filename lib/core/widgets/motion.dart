@@ -97,7 +97,13 @@ class _RevealState extends State<Reveal> with SingleTickerProviderStateMixin {
     if (_decided) return;
     final first = _firstCheck;
     _firstCheck = false;
-    if (f <= 0) return;
+    if (f <= 0) {
+      // Off screen at first layout: hide it now. Without this rebuild the
+      // child stayed drawn at full opacity until it scrolled in, then
+      // dropped to 0 and faded back (a visible flicker).
+      if (first) setState(() {});
+      return;
+    }
     _decided = true;
     if (first || reduceMotion(context)) {
       _c.value = 1;

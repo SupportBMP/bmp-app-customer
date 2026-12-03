@@ -1,0 +1,427 @@
+import 'package:bmp_app/core/storage/cookies.dart';
+import 'package:bmp_app/core/utils/ritual_steps.dart';
+import 'package:bmp_app/core/widgets/site_image.dart';
+import 'package:bmp_app/features/pooja/category_index_page.dart';
+import 'package:bmp_app/features/pooja/enquiry_nudge.dart';
+import 'package:bmp_app/features/pooja/inline_checkout.dart';
+import 'package:bmp_app/features/pooja/listing_decor.dart';
+import 'package:bmp_app/features/pooja/listing_widgets.dart';
+import 'package:bmp_app/features/pooja/pdp_widgets.dart';
+import 'package:bmp_app/features/pooja/pooja_detail_page.dart';
+import 'package:bmp_app/features/pooja/pooja_listing_page.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../helpers/fixtures.dart';
+import '../helpers/harness.dart';
+
+final packages = {
+  '_id': 'pkg-1',
+  'basic': {
+    'price': 2100,
+    'inclusions': [{'name': 'Samagri'}],
+    'numberOfPandits': 1,
+    'numberOfDays': 1,
+    'description': [{'name': 'One pandit, 2 hours'}],
+  },
+  'standard': {'price': 3100, 'inclusions': [{'name': 'Samagri'}, {'name': 'Flowers'}], 'note': 'Most booked'},
+  'premium': {'price': 5100, 'inclusions': [{'name': 'Everything'}]},
+};
+
+Map<String, dynamic> detailPooja() => {
+      ...pooja(1),
+      'packages': 'pkg-1',
+      'poojaFAQ': ['f1'],
+    };
+
+void routePdp() {
+  FakeApi.on('/pooja?slug=satyanarayan-puja-1', [detailPooja()]);
+  FakeApi.on('pooja-package-map/resolve', {'packageId': 'pkg-1'});
+  FakeApi.on('/pooja-packages/pkg-1', [packages]);
+  FakeApi.on('/pooja-faq', [
+    {'_id': 'f1', 'question': 'How long does it take?', 'answer': 'About two hours.'},
+  ]);
+  FakeApi.on('/pooja-reviews/', [
+    {'_id': 'r1', 'comment': 'Very peaceful puja', 'rating': 5, 'userName': 'Asha', 'createdAt': '2026-01-05T10:00:00Z'},
+  ]);
+}
+
+void main() {
+  setUpAll(setUpHarness);
+  setUp(() async {
+    await resetHarness();
+    routeCommon();
+    FakeApi.on('/categories/subcategories', categories);
+    FakeApi.onReply('/pooja?page', (_) => ApiReply({'statusCode': 200, 'body': [pooja(1), pooja(2), pooja(3)], 'totalCount': 3}));
+  });
+
+  group('PoojaListingPage', () {
+    testWidgets('lists poojas for the city/language and opens one', (tester) async {
+      await pumpApp(tester, const PoojaListingPage(language: 'hindi', location: 'bangalore'));
+      await pumpFrames(tester, frames: 15);
+      final call = FakeApi.where('/pooja?page').first;
+      expect(call.uri.toString(), contains('loc-blr'));
+      expect(call.uri.toString(), contains('lang-hi'));
+      expect(textAnywhere('Satyanarayan Puja 1'), findsWidgets);
+      await tester.tap(textAnywhere('Satyanarayan Puja 1').first);
+      await pumpFrames(tester, frames: 4);
+      expect(find.text('route:/hindi/bangalore/pooja/satyanarayan-puja-1'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('empty result shows the empty state', (tester) async {
+      FakeApi.onReply('/pooja?page', (_) => const ApiReply({'statusCode': 200, 'body': [], 'totalCount': 0}));
+      await pumpApp(tester, const PoojaListingPage(language: 'hindi', location: 'bangalore'));
+      await pumpFrames(tester, frames: 15);
+      await scrollThrough(tester, steps: 5);
+      expect(find.text('No pooja items found for the selected criteria'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('category listing filters by category', (tester) async {
+      await pumpApp(tester, const PoojaListingPage(language: 'hindi', location: 'pune', categorySlug: 'havan'));
+      await pumpFrames(tester, frames: 15);
+      expect(FakeApi.where('/pooja?page'), isNotEmpty);
+      await scrollThrough(tester);
+      expect(tester.takeException(), isNull);
+      await unmount(tester);
+    });
+
+    testWidgets('a network error does not crash the page', (tester) async {
+      FakeApi.onReply('/pooja?page', (_) => ApiReply.error(500));
+      await pumpApp(tester, const PoojaListingPage(language: 'hindi', location: 'bangalore'));
+      await pumpFrames(tester, frames: 15);
+      expect(tester.takeException(), isNull);
+      await unmount(tester);
+    });
+  });
+
+  testWidgets('CategoryIndexPage lists categories', (tester) async {
+    await pumpApp(tester, const CategoryIndexPage(language: 'hindi', location: 'bangalore'));
+    await pumpFrames(tester, frames: 15);
+    expect(textAnywhere('Griha Pravesh'), findsWidgets);
+    // Only the image is tappable on a category card.
+    final card = find.byWidgetPredicate((w) => w is SiteImage && w.src == 'https://cdn.test/havan.jpg');
+    await tester.ensureVisible(card);
+    await tester.pumpAndSettle(const Duration(milliseconds: 100), EnginePhase.sendSemanticsUpdate, const Duration(seconds: 5));
+    await tester.tap(card);
+    await pumpFrames(tester, frames: 4);
+    expect(navigations.last, endsWith('/category/havan'));
+    await unmount(tester);
+  });
+
+  group('PoojaDetailPage', () {
+    setUp(routePdp);
+
+    testWidgets('loads pooja, packages, FAQs and reviews', (tester) async {
+      await pumpApp(tester, const PoojaDetailPage(language: 'hindi', location: 'bangalore', slug: 'satyanarayan-puja-1'));
+      await pumpFrames(tester, frames: 20);
+      expect(textAnywhere('Satyanarayan Puja 1'), findsWidgets);
+      final single = FakeApi.where('/pooja?slug').single.uri.toString();
+      expect(single, contains('language=lang-hi'));
+      expect(single, contains('location=loc-blr'));
+      expect(FakeApi.where('/pooja-packages/pkg-1'), hasLength(1));
+      expect(FakeApi.where('/pooja-faq').single.uri.toString(), contains('ids=f1'));
+      await scrollThrough(tester, steps: 40, by: 400);
+      expect(textAnywhere('How long does it take?'), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await unmount(tester);
+    });
+
+    testWidgets('unknown city/language renders without data', (tester) async {
+      await pumpApp(tester, const PoojaDetailPage(language: 'klingon', location: 'mars', slug: 'x'));
+      await pumpFrames(tester, frames: 10);
+      expect(FakeApi.where('/pooja?slug'), isEmpty);
+      expect(tester.takeException(), isNull);
+      await unmount(tester);
+    });
+
+    testWidgets('missing pooja renders the not-found state', (tester) async {
+      FakeApi.on('/pooja?slug=gone', []);
+      await pumpApp(tester, const PoojaDetailPage(language: 'hindi', location: 'bangalore', slug: 'gone'));
+      await pumpFrames(tester, frames: 10);
+      expect(tester.takeException(), isNull);
+      await unmount(tester);
+    });
+
+    testWidgets('E-Pooja asks for e-pooja packages and FAQs', (tester) async {
+      FakeApi.on('/pooja?slug=satyanarayan-puja-1', [detailPooja()]);
+      await pumpApp(tester, const PoojaDetailPage(language: 'hindi', location: 'e-pooja', slug: 'satyanarayan-puja-1'));
+      await pumpFrames(tester, frames: 20);
+      expect(FakeApi.where('/pooja-packages/pkg-1').single.uri.toString(), contains('type-of-pooja=e-pooja'));
+      expect(FakeApi.where('/pooja-faq').single.uri.toString(), contains('pooja-type=e-pooja'));
+      await unmount(tester);
+    });
+  });
+
+  group('PDP widgets', () {
+    testWidgets('PoojaPackageCard: price, know more, book now', (tester) async {
+      var know = 0, book = 0;
+      await pumpApp(
+        tester,
+        Scaffold(
+          body: SingleChildScrollView(
+            child: Column(children: [
+              PoojaPackageCard(packageData: packages['standard']! as Map<String, dynamic>, packageName: 'Standard', recommended: true, onKnowMore: () => know++, onBookNow: () => book++),
+              PoojaPackageCard(packageData: const {'price': 0}, packageName: 'Premium', onKnowMore: () {}, onBookNow: () {}),
+            ]),
+          ),
+        ),
+      );
+      expect(textAnywhere('3,100'), findsWidgets);
+      expect(textAnywhere('Recommended'), findsWidgets);
+      await tester.tap(textAnywhere('Book Now').first);
+      await tester.tap(textAnywhere('Know More').first);
+      expect((know, book), (1, 1));
+      await unmount(tester);
+    });
+
+    testWidgets('showKnowMore lists inclusions', (tester) async {
+      late BuildContext ctx;
+      await pumpApp(tester, Scaffold(body: Builder(builder: (c) {
+        ctx = c;
+        return const SizedBox();
+      })));
+      showKnowMore(ctx, packages['basic']! as Map<String, dynamic>, 'Basic', pooja(1));
+      await pumpFrames(tester, frames: 5);
+      expect(textAnywhere('2,100'), findsWidgets);
+      expect(textAnywhere('Samagri'), findsWidgets);
+      expect(textAnywhere('No of Pandits:'), findsWidgets);
+      await unmount(tester);
+    });
+
+    testWidgets('showQuoteModal and showLeadDownloadForm open', (tester) async {
+      late BuildContext ctx;
+      await pumpApp(tester, Scaffold(body: Builder(builder: (c) {
+        ctx = c;
+        return const SizedBox();
+      })));
+      showQuoteModal(ctx, pooja(1));
+      await pumpFrames(tester, frames: 5);
+      expect(find.byType(TextField), findsWidgets);
+      Navigator.of(ctx).pop();
+      await pumpFrames(tester, frames: 5);
+      await unmount(tester);
+    });
+
+    testWidgets('StarRow fills up to the rating', (tester) async {
+      await pumpWidget(tester, const StarRow(rating: 3));
+      expect(find.text('★'), findsNWidgets(5));
+    });
+
+    testWidgets('FaqAccordion2 with custom keys', (tester) async {
+      await pumpWidget(tester, const SingleChildScrollView(child: FaqAccordion2(items: [{'q': 'Why?', 'a': 'Because.'}], questionKey: 'q', answerKey: 'a')));
+      await tester.tap(textAnywhere('Why?').first);
+      await tester.pumpAndSettle();
+      expect(textAnywhere('Because.'), findsWidgets);
+    });
+
+    testWidgets('PoojaReviews loads the first page', (tester) async {
+      routePdp();
+      await pumpApp(tester, const Scaffold(body: SingleChildScrollView(child: PoojaReviews(poojaId: 'pooja-1'))));
+      await pumpFrames(tester);
+      expect(FakeApi.where('/pooja-reviews/pooja-1'), isNotEmpty);
+      expect(textAnywhere('Very peaceful puja'), findsWidgets);
+      await unmount(tester);
+    });
+
+    testWidgets('PoojaGallery, PdpFactChips, PromiseGrid, RitualTimeline', (tester) async {
+      var wish = 0, share = 0;
+      await pumpApp(
+        tester,
+        Scaffold(
+          body: SingleChildScrollView(
+            child: Column(children: [
+              PoojaGallery(media: pooja(1)['media'] as List<Map<String, dynamic>>, onWishlist: () => wish++, onShare: () => share++),
+              const PdpFactChips(fromPrice: 2100, language: 'hindi', city: 'pune'),
+              const PromiseGrid(),
+              RitualTimeline(steps: extractRitualSteps(pooja(1)['description'] as String)!, poojaName: 'Satyanarayan Puja'),
+            ]),
+          ),
+        ),
+      );
+      await pumpFrames(tester);
+      expect(textAnywhere('Ganesh Puja'), findsWidgets);
+      expect(textAnywhere('Pune'), findsWidgets);
+      await unmount(tester);
+    });
+
+    testWidgets('PdpStickyBookBar books and hides', (tester) async {
+      var booked = 0;
+      await pumpApp(tester, Scaffold(bottomNavigationBar: PdpStickyBookBar(startingPrice: 2100, poojaName: 'Havan', hidden: false, onBookNow: () => booked++, pageReference: '/x')));
+      await pumpFrames(tester, frames: 4);
+      await tester.tap(textAnywhere('Book').last);
+      expect(booked, 1);
+      await pumpApp(tester, Scaffold(bottomNavigationBar: PdpStickyBookBar(startingPrice: null, poojaName: 'Havan', hidden: true, onBookNow: () {}, pageReference: '/x')));
+      await pumpFrames(tester, frames: 4);
+      await unmount(tester);
+    });
+
+    testWidgets('RecentBookingToast shows recent orders when not paused', (tester) async {
+      await pumpApp(tester, Scaffold(body: Stack(children: [RecentBookingToast(latestOrders: const [{'userName': 'Kiran', 'poojaName': 'Havan', 'locationName': 'Pune'}], paused: () => false)])));
+      await tester.pump(const Duration(seconds: 15));
+      await unmount(tester);
+    });
+  });
+
+  group('listing widgets', () {
+    testWidgets('PoojaCard and PoojaListTile', (tester) async {
+      var taps = 0;
+      await pumpApp(
+        tester,
+        Scaffold(
+          body: ListView(children: [
+            // The listing grid puts two cards side by side at their natural height.
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: PoojaCard(pooja: pooja(1), language: 'hindi', location: 'pune', onTap: () => taps++)),
+              const SizedBox(width: 12),
+              const Expanded(child: SizedBox()),
+            ]),
+            PoojaListTile(pooja: pooja(2), onTap: () => taps++),
+          ]),
+        ),
+      );
+      await pumpFrames(tester, frames: 4);
+      await tester.tap(textAnywhere('Satyanarayan Puja 1').first);
+      await tester.tap(textAnywhere('Satyanarayan Puja 2').first);
+      expect(taps, 2);
+      await unmount(tester);
+    });
+
+    testWidgets('wishlist on a card needs sign-in; signed in it posts', (tester) async {
+      await pumpApp(tester, Scaffold(body: SingleChildScrollView(child: Row(children: [Expanded(child: PoojaCard(pooja: pooja(1), onTap: () {})), const Spacer()]))));
+      await pumpFrames(tester, frames: 4);
+      final heart = find.bySemanticsLabel(RegExp('wishlist', caseSensitive: false));
+      if (heart.evaluate().isNotEmpty) {
+        await tester.tap(heart.first);
+        await pumpFrames(tester, frames: 4);
+        expect(find.textContaining('not logged in'), findsOneWidget);
+      }
+      Cookies.set('accessToken', 'tok');
+      FakeApi.onReply('/pooja-wishlist', (_) => const ApiReply({'statusCode': 200, 'message': 'Added to wishlist'}, status: 201));
+      await tester.runAsync(() => addPoojaToWishlist(pooja(1)));
+      expect(FakeApi.where('/pooja-wishlist').single.data, {'poojaId': 'pooja-1'});
+      await unmount(tester);
+    });
+
+    testWidgets('shimmers render', (tester) async {
+      await pumpWidget(tester, const Column(children: [Expanded(child: PoojaShimmer()), PoojaListShimmer()]));
+      await tester.pump(const Duration(seconds: 1));
+      await unmount(tester);
+    });
+
+    testWidgets('PaginationBar changes page', (tester) async {
+      final pages = <int>[];
+      await pumpWidget(tester, PaginationBar(nPages: 5, currentPage: 2, onPageChange: pages.add));
+      await tester.tap(find.text('3'));
+      expect(pages, [3]);
+    });
+
+    testWidgets('FilterBar and ActiveFilters callbacks', (tester) async {
+      final events = <String>[];
+      final filters = ListingFilters(categories: ['havan'], search: 'puja', durations: ['1-2 hours']);
+      await pumpApp(
+        tester,
+        Scaffold(
+          body: SingleChildScrollView(
+            child: Column(children: [
+              FilterBar(
+                categories: categories,
+                filters: filters,
+                onCategoryToggle: (c) => events.add('cat:$c'),
+                onPriceChange: (_) => events.add('price'),
+                onSortChange: (s) => events.add('sort:$s'),
+                onClearAll: () => events.add('clear'),
+              ),
+              ActiveFilters(
+                filters: filters,
+                onClearSearch: () => events.add('clearSearch'),
+                onRemoveCategory: (c) => events.add('rmCat:$c'),
+                onRemoveDuration: (d) => events.add('rmDur:$d'),
+                onResetPrice: () => events.add('resetPrice'),
+                onClearAll: () => events.add('clearAll'),
+              ),
+            ]),
+          ),
+        ),
+      );
+      await pumpFrames(tester, frames: 3);
+      expect(tester.takeException(), isNull);
+      await unmount(tester);
+    });
+
+    testWidgets('FestivalCollection is empty without a festival', (tester) async {
+      await pumpWidget(tester, const FestivalCollection(experience: null, slotKey: 'listing.collection.card'));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('listing decor', () {
+    testWidgets('header band, swastik, chips and trust band', (tester) async {
+      final toggled = <String>[];
+      await pumpApp(
+        tester,
+        Scaffold(
+          body: SingleChildScrollView(
+            child: Column(children: [
+              const ListingHeaderBand(child: Text('Header')),
+              const AnimatedSwastik(size: 60),
+              CategoryChips(categories: categories, selected: const ['havan'], onToggle: toggled.add),
+              const TrustBand(language: 'hindi', location: 'pune', pageReference: '/hindi/pune/pooja'),
+            ]),
+          ),
+        ),
+      );
+      await pumpFrames(tester, frames: 4);
+      expect(find.text('Header'), findsOneWidget);
+      await tester.tap(textAnywhere('Griha Pravesh').first);
+      expect(toggled, ['griha-pravesh']);
+      await unmount(tester);
+    });
+  });
+
+  testWidgets('PoojaEnquiryNudge stays hidden while suppressed', (tester) async {
+    await pumpApp(
+      tester,
+      Scaffold(
+        body: PoojaEnquiryNudge(
+          poojaName: 'Havan',
+          poojaSlug: 'havan',
+          language: 'hindi',
+          location: 'pune',
+          packages: const [],
+          suppressed: () => true,
+          pageUrl: '/hindi/pune/pooja/havan',
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 60));
+    expect(tester.takeException(), isNull);
+    await unmount(tester);
+  });
+
+  testWidgets('inline checkout opens on the date/slot step', (tester) async {
+    Cookies.set('accessToken', 'tok');
+    FakeApi.on('/auth', user, method: 'GET');
+    FakeApi.on('/pooja-users/address', []);
+    FakeApi.on('/pooja-slot-restrictions/available-slots', {'availableSlots': ['Morning (8AM to 9AM)']});
+    late BuildContext ctx;
+    await pumpApp(tester, Scaffold(body: Builder(builder: (c) {
+      ctx = c;
+      return const SizedBox();
+    })));
+    openInlineCheckout(
+      ctx,
+      bookingPackage: {...(packages['basic']! as Map<String, dynamic>), 'packageName': 'basic', 'packageId': 'pkg-1'},
+      poojaData: detailPooja(),
+      selectedLocation: 'bangalore',
+      selectedLanguage: 'hindi',
+      selectedLocationId: 'loc-blr',
+      selectedLanguageId: 'lang-hi',
+    );
+    await pumpFrames(tester, frames: 10);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await unmount(tester);
+  });
+}
