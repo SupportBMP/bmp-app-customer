@@ -23,6 +23,25 @@ val keystoreProperties = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
+// Flutter hands `--dart-define(-from-file)` values to Gradle as the
+// `dart-defines` property: comma-separated, each base64 "KEY=value".
+val dartDefines: Map<String, String> = (project.findProperty("dart-defines") as String?).orEmpty()
+    .split(',')
+    .filter { it.isNotBlank() }
+    .mapNotNull { d: String ->
+        runCatching { Base64.getDecoder().decode(d).toString(Charsets.UTF_8) }.getOrNull()
+    }
+    .associate { it.substringBefore('=') to it.substringAfter('=', "") }
+
+// Maps SDK key: GOOGLE_MAPS_API_KEY (Gradle property, env var, or prod.json),
+// else the GOOGLE_API_KEY from prod.json that Places already uses.
+val googleMapsApiKey: String = listOf(
+    project.findProperty("GOOGLE_MAPS_API_KEY") as String?,
+    System.getenv("GOOGLE_MAPS_API_KEY"),
+    dartDefines["GOOGLE_MAPS_API_KEY"],
+    dartDefines["GOOGLE_API_KEY"],
+).firstOrNull { !it.isNullOrBlank() } ?: ""
+
 android {
     namespace = "com.bookmypooja.bmp_app"
     compileSdk = flutter.compileSdkVersion
@@ -40,8 +59,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        manifestPlaceholders["googleMapsApiKey"] =
-            (project.findProperty("GOOGLE_MAPS_API_KEY") as String?) ?: System.getenv("GOOGLE_MAPS_API_KEY") ?: ""
+        manifestPlaceholders["googleMapsApiKey"] = googleMapsApiKey
     }
 
     signingConfigs {
@@ -69,20 +87,12 @@ android {
 // Release builds must be made with `--dart-define-from-file=env/prod.json`.
 // Without it `String.fromEnvironment` compiles to "" and the app ships with
 // no Razorpay key: Place Order then silently never opens checkout (that is
-// what happened to 1.0.2 (6)). Flutter hands the defines to Gradle as the
-// `dart-defines` property: comma-separated, each base64 "KEY=value".
+// what happened to 1.0.2 (6)).
 val requiredReleaseDefines = listOf("RAZORPAY_KEY", "GOOGLE_API_KEY", "SANITY_PROJECT_ID")
 gradle.taskGraph.whenReady {
     val isRelease = allTasks.any { it.project == project && it.name.contains("Release") }
     if (!isRelease) return@whenReady
-    val defines = (project.findProperty("dart-defines") as String?).orEmpty()
-        .split(',')
-        .filter { it.isNotBlank() }
-        .mapNotNull { d: String ->
-            runCatching { Base64.getDecoder().decode(d).toString(Charsets.UTF_8) }.getOrNull()
-        }
-        .associate { it.substringBefore('=') to it.substringAfter('=', "") }
-    val missing = requiredReleaseDefines.filter { defines[it].isNullOrBlank() }
+    val missing = requiredReleaseDefines.filter { dartDefines[it].isNullOrBlank() }
     if (missing.isNotEmpty()) {
         throw GradleException(
             "Release build is missing ${missing.joinToString()}. " +

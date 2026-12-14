@@ -877,7 +877,15 @@ class FestivalCollection extends StatefulWidget {
 class _FestivalCollectionState extends State<FestivalCollection> with SingleTickerProviderStateMixin {
   bool _open = false;
   String? _loadedFor;
-  late final AnimationController _shine = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
+  // Created in initState, not lazily: a lazy controller first touched in
+  // dispose() would look up TickerMode on an already-deactivated element.
+  late final AnimationController _shine;
+
+  @override
+  void initState() {
+    super.initState();
+    _shine = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
+  }
 
   String? get _campaignId => widget.experience == null ? null : strOrNull(pick(widget.experience, ['primaryCampaign', 'id']));
 

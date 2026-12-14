@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/api/bmp_api.dart';
+import '../../core/calendar/occasions.dart';
 import '../../core/config.dart';
 import '../../core/constants.dart';
 import '../../core/storage/cookies.dart';
@@ -87,6 +88,7 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
   // Step 1
   bool _bmpDate = false;
   DateTime? _selectedDay;
+  Map<String, List<Occasion>> _occasions = const {};
   late DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
   String _timeslot = timeSlotOptions[2];
   bool _showNotes = false;
@@ -127,7 +129,12 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
     for (final c in [_phone, _otp, _coupon]) {
       c.addListener(() => setState(() {}));
     }
+    Occasions.load().then((m) {
+      if (mounted) setState(() => _occasions = m);
+    });
   }
+
+  List<Occasion> _occasionsOn(DateTime day) => _occasions[Occasions.keyOf(day)] ?? const [];
 
   @override
   void dispose() {
@@ -670,9 +677,19 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
           child: Row(children: [
             const Icon(LucideIcons.check, size: 13, color: AppColors.green700),
             const SizedBox(width: 8),
-            Text(
-              _bmpDate ? 'Our team will confirm the date' : DateFormat('EEEE, d MMMM yyyy').format(_selectedDay!),
-              style: AppText.poppins(size: 12, weight: FontWeight.w600, color: AppColors.green700),
+            Flexible(
+              child: Text.rich(
+                TextSpan(children: [
+                  TextSpan(
+                      text: _bmpDate ? 'Our team will confirm the date' : DateFormat('EEEE, d MMMM yyyy').format(_selectedDay!)),
+                  if (!_bmpDate && _occasionsOn(_selectedDay!).isNotEmpty)
+                    TextSpan(
+                      text: '  ·  ${_occasionsOn(_selectedDay!).map((o) => o.label).join(' · ')}',
+                      style: AppText.poppins(size: 12, weight: FontWeight.w500, color: const Color(0xFF16A34A)),
+                    ),
+                ]),
+                style: AppText.poppins(size: 12, weight: FontWeight.w600, color: AppColors.green700),
+              ),
             ),
           ]),
         ),
@@ -849,6 +866,7 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
                   for (final day in days.sublist(w, w + 7)) Expanded(child: _dayCell(day, first, today)),
                 ]),
               ),
+            _monthOccasionChips(first, today),
           ]),
         ),
       ]),
@@ -869,6 +887,8 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
     final selected = _selectedDay != null && day == _selectedDay;
     final isToday = day == today;
     final soon = day.isAfter(today) && day.isBefore(today.add(const Duration(days: 3)));
+    final dayOccasions = _occasionsOn(day);
+    final occasion = dayOccasions.isEmpty ? null : dayOccasions.first;
     Color fg = AppColors.gray700;
     Color? bg;
     Border? border;
@@ -906,9 +926,81 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
             border: border,
             boxShadow: selected ? const [BoxShadow(color: Color(0x1A000000), blurRadius: 6, offset: Offset(0, 4))] : null,
           ),
-          child: Text('${day.day}',
-              style: AppText.poppins(size: 12, weight: selected ? FontWeight.w700 : FontWeight.w500, color: fg)),
+          // Expand so the dot sits at the cell's bottom, clear of the digit.
+          child: Stack(fit: StackFit.expand, children: [
+            Center(
+              child: Text('${day.day}',
+                  style: AppText.poppins(size: 12, weight: selected ? FontWeight.w700 : FontWeight.w500, color: fg)),
+            ),
+            if (occasion != null)
+              Positioned(
+                bottom: 3,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Opacity(
+                    opacity: past ? .4 : 1,
+                    child: Container(
+                      width: 4,
+                      height: 4,
+                      decoration: BoxDecoration(color: selected ? Colors.white : occasion.dot, shape: BoxShape.circle),
+                    ),
+                  ),
+                ),
+              ),
+          ]),
         ),
+      ),
+    );
+  }
+
+  /// This month's Purnima / Amavasya as one quiet row of chips; tap to pick.
+  Widget _monthOccasionChips(DateTime first, DateTime today) {
+    final items = <(DateTime, Occasion)>[];
+    for (var d = first; d.month == first.month; d = DateTime(d.year, d.month, d.day + 1)) {
+      for (final o in _occasionsOn(d)) {
+        items.add((d, o));
+      }
+    }
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          for (final (day, o) in items.take(4))
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Opacity(
+                opacity: day.isBefore(today) ? .4 : 1,
+                child: GestureDetector(
+                  onTap: day.isBefore(today)
+                      ? null
+                      : () {
+                          setState(() {
+                            _selectedDay = day;
+                            _timeslotTouched = false;
+                          });
+                          _loadSlots();
+                        },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: o.chipBg,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: o.chipBorder),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Container(width: 6, height: 6, decoration: BoxDecoration(color: o.dot, shape: BoxShape.circle)),
+                      const SizedBox(width: 6),
+                      Text('${o.short} · ${DateFormat('EEE d').format(day)}',
+                          style: AppText.poppins(size: 10, weight: FontWeight.w600, color: o.chipFg)),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+        ]),
       ),
     );
   }

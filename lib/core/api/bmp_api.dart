@@ -111,6 +111,10 @@ class BmpApi {
   static Future<Response> slotRestrictions(String query) =>
       _c.get(_u('pooja-slot-restrictions$query'));
 
+  /// Verified Purnima / Amavasya dates (BMP_BE `GET /calendar`).
+  static Future<Response> calendarOccasions(String from, String to, {String keys = 'purnima,amavasya'}) =>
+      _c.get(_u('/calendar?from=$from&to=$to&keys=$keys'));
+
   static Future<Response> allCategories() => _c.get(_u('/categories'));
 
   static Future<Response> subcategoriesOf(String categoryId) =>

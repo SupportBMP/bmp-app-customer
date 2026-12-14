@@ -9,6 +9,7 @@ import 'package:bmp_app/core/api/api_client.dart';
 import 'package:bmp_app/core/storage/cookies.dart';
 import 'package:bmp_app/core/theme/app_theme.dart';
 import 'package:bmp_app/core/widgets/toast.dart';
+import 'package:bmp_app/features/pooja/enquiry_nudge.dart' show PoojaEnquiryNudge;
 import 'package:bmp_app/features/festival/festival_state.dart' show exitIntentSessionKey, fxSessionFlags, poojaListViewSessionKey;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -167,7 +168,7 @@ Future<void> resetHarness() async {
   for (final k in cookieKeys) {
     Cookies.remove(k);
   }
-  for (final f in [exitIntentSessionKey, poojaListViewSessionKey]) {
+  for (final f in [exitIntentSessionKey, poojaListViewSessionKey, PoojaEnquiryNudge.sessionKey]) {
     fxSessionFlags.remove(f);
   }
   await Cookies.prefs.clear();

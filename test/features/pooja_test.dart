@@ -9,7 +9,9 @@ import 'package:bmp_app/features/pooja/listing_widgets.dart';
 import 'package:bmp_app/features/pooja/pdp_widgets.dart';
 import 'package:bmp_app/features/pooja/pooja_detail_page.dart';
 import 'package:bmp_app/features/pooja/pooja_listing_page.dart';
+import 'package:bmp_app/features/user/wishlist_state.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/fixtures.dart';
@@ -226,13 +228,13 @@ void main() {
     });
 
     testWidgets('PoojaGallery, PdpFactChips, PromiseGrid, RitualTimeline', (tester) async {
-      var wish = 0, share = 0;
+      var share = 0;
       await pumpApp(
         tester,
         Scaffold(
           body: SingleChildScrollView(
             child: Column(children: [
-              PoojaGallery(media: pooja(1)['media'] as List<Map<String, dynamic>>, onWishlist: () => wish++, onShare: () => share++),
+              PoojaGallery(media: pooja(1)['media'] as List<Map<String, dynamic>>, pooja: pooja(1), onShare: () => share++),
               const PdpFactChips(fromPrice: 2100, language: 'hindi', city: 'pune'),
               const PromiseGrid(),
               RitualTimeline(steps: extractRitualSteps(pooja(1)['description'] as String)!, poojaName: 'Satyanarayan Puja'),
@@ -298,9 +300,10 @@ void main() {
         expect(find.textContaining('not logged in'), findsOneWidget);
       }
       Cookies.set('accessToken', 'tok');
-      FakeApi.onReply('/pooja-wishlist', (_) => const ApiReply({'statusCode': 200, 'message': 'Added to wishlist'}, status: 201));
-      await tester.runAsync(() => addPoojaToWishlist(pooja(1)));
-      expect(FakeApi.where('/pooja-wishlist').single.data, {'poojaId': 'pooja-1'});
+      FakeApi.onReply('/pooja-wishlist', (_) => const ApiReply({'statusCode': 200, 'message': 'Added to wishlist'}, status: 201), method: 'POST');
+      final wishlist = ProviderScope.containerOf(tester.element(find.byType(PoojaCard).first)).read(wishlistProvider.notifier);
+      await tester.runAsync(() => wishlist.add(pooja(1)));
+      expect(FakeApi.where('/pooja-wishlist', method: 'POST').single.data, {'poojaId': 'pooja-1'});
       await unmount(tester);
     });
 
@@ -397,6 +400,65 @@ void main() {
     );
     await tester.pump(const Duration(seconds: 60));
     expect(tester.takeException(), isNull);
+    await unmount(tester);
+  });
+
+  Future<void> pumpNudge(WidgetTester tester) async {
+    await pumpApp(
+      tester,
+      Scaffold(
+        body: PoojaEnquiryNudge(
+          poojaName: 'Havan',
+          poojaSlug: 'havan',
+          language: 'hindi',
+          location: 'pune',
+          packages: const ['Basic', 'Premium'],
+          suppressed: () => false,
+          pageUrl: '/hindi/pune/pooja/havan',
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: PoojaEnquiryNudge.dwellSeconds + 1));
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  Future<void> fillNudge(WidgetTester tester) async {
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(1), '12345');
+    await tester.pump();
+    expect(find.text('Enter a valid 10-digit mobile number.'), findsOneWidget);
+    await tester.enterText(fields.at(0), 'Asha Rao');
+    await tester.enterText(fields.at(1), '9876543210');
+    await tester.tap(find.text('This week'));
+    await tester.tap(find.text('Premium'));
+    await tester.pump();
+    final send = find.text('Get a free call back');
+    await tester.ensureVisible(send);
+    await tester.tap(send);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+
+  testWidgets('PoojaEnquiryNudge asks after the dwell and sends a lead', (tester) async {
+    FakeApi.on('/pooja-leads/crm/generic', null);
+    await pumpNudge(tester);
+    expect(find.text('Planning your Havan?'), findsOneWidget);
+    expect(find.textContaining('नमस्ते'), findsOneWidget);
+    await fillNudge(tester);
+    final lead = FakeApi.where('/pooja-leads/crm/generic').single.data as Map;
+    expect(lead['pooja-enquired'], 'Havan');
+    expect(lead['webPageLink'], '/hindi/pune/pooja/havan');
+    expect(find.text('Thank you, Asha!'), findsOneWidget);
+    expect(PoojaEnquiryNudge.recentlySubmitted(), isTrue);
+    await unmount(tester);
+  });
+
+  testWidgets('PoojaEnquiryNudge offers WhatsApp or a call when the lead fails', (tester) async {
+    FakeApi.onReply('/pooja-leads/crm/generic', (_) => ApiReply.error(500));
+    await pumpNudge(tester);
+    await fillNudge(tester);
+    expect(find.textContaining("We couldn't send your request."), findsOneWidget);
+    expect(PoojaEnquiryNudge.recentlySubmitted(), isFalse);
     await unmount(tester);
   });
 

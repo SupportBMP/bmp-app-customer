@@ -8,6 +8,7 @@ import 'package:bmp_app/features/home/home_sections_b.dart';
 import 'package:bmp_app/features/pooja/listing_widgets.dart';
 import 'package:bmp_app/features/pooja/pdp_widgets.dart';
 import 'package:bmp_app/features/user/orders_page.dart';
+import 'package:bmp_app/features/user/wishlist_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -169,8 +170,10 @@ void main() {
       expect(lowestPackagePrice({}), isNull);
     });
 
-    test('addPoojaToWishlist needs a session', () async {
-      await addPoojaToWishlist({'_id': 'p'});
+    test('adding to the wishlist needs a session', () async {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      await c.read(wishlistProvider.notifier).add({'_id': 'p'});
       expect(FakeApi.calls, isEmpty);
     });
   });

@@ -41,18 +41,18 @@ void main() {
       expect(find.text('Failed'), findsNothing);
     });
 
-    testWidgets('notification shows title/body and a View action', (tester) async {
+    testWidgets('notification shows title/body and opens on tap', (tester) async {
       await pumpWidget(tester, const SizedBox());
       var opened = 0;
       Toast.notification('Order confirmed', 'Your pandit is assigned', onOpen: () => opened++);
       await tester.pumpAndSettle();
       expect(find.text('Order confirmed'), findsOneWidget);
       expect(find.text('Your pandit is assigned'), findsOneWidget);
-      await tester.tap(find.text('View'));
+      await tester.tap(find.text('Tap to view'));
       expect(opened, 1);
       Toast.notification('', 'Body only');
       await tester.pumpAndSettle();
-      expect(find.text('View'), findsNothing);
+      expect(find.text('Tap to view'), findsNothing);
       expect(find.text('Body only'), findsOneWidget);
     });
 

@@ -17,7 +17,7 @@ void main() {
       expect(RazorpayFailure(Razorpay.PAYMENT_CANCELLED, 'x').toast, isNull);
       expect(RazorpayFailure(Razorpay.INVALID_OPTIONS, 'Bad key').toast, 'Bad key');
       expect(RazorpayFailure(Razorpay.INVALID_OPTIONS, null).toast, 'Payment failed. Please try again.');
-      expect(RazorpayFailure(Razorpay.NETWORK_ERROR, 'net').toast, 'Payment failed. Please try again.');
+      expect(RazorpayFailure(Razorpay.NETWORK_ERROR, 'net').toast, 'No internet connection. Please check your network and try again.');
       expect(RazorpayFailure(null, null).toast, 'Payment failed. Please try again.');
     });
 
@@ -45,7 +45,7 @@ void main() {
         displayRazorpay(amount: 100, razorpayOrderId: 'order_1'),
         throwsA(isA<RazorpayFailure>()
             .having((f) => f.code, 'code', Razorpay.INVALID_OPTIONS)
-            .having((f) => f.message, 'message', 'Payments are not configured in this build')),
+            .having((f) => f.message, 'message', 'Payments are not configured in this build. Please update the app.')),
       );
       expect(opened, isNull, reason: 'checkout must not open');
     });
