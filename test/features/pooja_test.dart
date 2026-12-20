@@ -486,4 +486,98 @@ void main() {
     expect(tester.takeException(), isNull);
     await unmount(tester);
   });
+
+  group('inline checkout coupon', () {
+    const coupon = {'_id': 'k1', 'couponName': 'APP100', 'amount': 100, 'couponType': 2};
+
+    /// Walks the sheet to the payment step.
+    Future<void> openPayment(WidgetTester tester) async {
+      Cookies.set('accessToken', 'tok');
+      FakeApi.on('/auth', {...user, 'isPhoneVerified': true}, method: 'GET');
+      FakeApi.on('/pooja-users/address', [
+        {'_id': 'addr-1', 'name': 'Asha', 'areaLocation': 'Indiranagar', 'city': 'Bangalore'},
+      ]);
+      FakeApi.on('/pooja-cart', {'_id': 'cart-1'}, method: 'POST', status: 201);
+      FakeApi.on('/pooja-cart/cart-1', [
+        {
+          '_id': 'cart-1',
+          'location': 'loc-blr',
+          'amounts': {
+            'fullPayment': {'amount': 2000, 'gstAmount': 100},
+            'partialPayment': {'amount': 500, 'gstAmount': 25},
+          },
+        },
+      ], method: 'GET');
+      late BuildContext ctx;
+      await pumpApp(tester, Scaffold(body: Builder(builder: (c) {
+        ctx = c;
+        return const SizedBox();
+      })));
+      openInlineCheckout(
+        ctx,
+        bookingPackage: {'packageType': 'basic', 'packageData': packages['basic'], 'packageId': 'pkg-1', 'poojaId': 'p1'},
+        poojaData: detailPooja(),
+        selectedLocation: 'bangalore',
+        selectedLanguage: 'hindi',
+        selectedLocationId: 'loc-blr',
+        selectedLanguageId: 'lang-hi',
+      );
+      await pumpFrames(tester, frames: 10);
+      await tester.tap(find.text('Let us pick an auspicious date'));
+      await pumpFrames(tester, frames: 2);
+      await tester.tap(find.text('Continue to Details →'));
+      await pumpFrames(tester, frames: 6);
+      await tester.tap(find.text('Review Payment →'));
+      await pumpFrames(tester, frames: 4);
+    }
+
+    Future<void> apply(WidgetTester tester) async {
+      final field = find.widgetWithText(TextField, 'ENTER CODE');
+      await tester.ensureVisible(field);
+      await tester.enterText(field, 'APP100');
+      await pumpFrames(tester, frames: 2);
+      await tester.ensureVisible(find.text('Apply'));
+      await tester.tap(find.text('Apply'));
+      await pumpFrames(tester, frames: 4);
+    }
+
+    /// In the sheet itself: a toast would be hidden behind it.
+    Finder inSheet(String text) => find.descendant(of: find.byType(BottomSheet), matching: find.text(text));
+
+    testWidgets('refusals show the backend message in the sheet', (tester) async {
+      const web = 'This offer is only available on the website';
+      const min = 'This offer is valid on bookings of ₹5,000 or more';
+      await openPayment(tester);
+
+      FakeApi.onReply('coupons/validate', (_) => ApiReply.refused(web));
+      await apply(tester);
+      expect(inSheet(web), findsOneWidget);
+
+      FakeApi.on('coupons/validate', coupon, status: 201);
+      FakeApi.onReply('/payment-method', (_) => ApiReply.refused(min));
+      await tester.tap(find.text('Apply'));
+      await pumpFrames(tester, frames: 4);
+      expect(inSheet(web), findsNothing);
+      expect(inSheet(min), findsOneWidget);
+      expect(find.text('Partial Pay'), findsOneWidget, reason: 'no coupon, so partial stays available');
+      await unmount(tester);
+    });
+
+    testWidgets('once applied, partial pay goes; a refusal at order time is shown', (tester) async {
+      const used = 'This offer has already been used on this device';
+      FakeApi.on('coupons/validate', coupon, status: 201);
+      await openPayment(tester);
+      FakeApi.on('/payment-method', {}, status: 201);
+      FakeApi.onReply('/orders', (_) => ApiReply.refused(used), method: 'POST');
+      expect(find.text('Partial Pay'), findsOneWidget);
+      await apply(tester);
+      expect(find.text('Partial Pay'), findsNothing);
+
+      await tester.tap(find.textContaining('Place Order'));
+      await pumpFrames(tester, frames: 4);
+      expect((FakeApi.where('/orders', method: 'POST').single.data! as Map)['paymentType'], 'full');
+      expect(inSheet(used), findsOneWidget);
+      await unmount(tester);
+    });
+  });
 }

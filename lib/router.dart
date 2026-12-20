@@ -18,6 +18,7 @@ import 'features/user/cart_wishlist_pages.dart';
 import 'features/user/order_detail_page.dart';
 import 'features/user/orders_page.dart';
 import 'features/user/profile_page.dart';
+import 'features/user/referrals_page.dart';
 import 'features/vidya/vidya_pages.dart';
 
 /// Paths equal the website's URLs (pages/**). Static paths are listed before
@@ -79,6 +80,7 @@ GoRouter buildRouter(WidgetRef ref, Listenable authChanges) {
         ),
       ),
       page('/user/orders', (s) => const OrdersPage()),
+      page('/user/referrals', (s) => const ReferralsPage()),
       page('/user/orders/:slug', (s) => OrderDetailPage(orderId: s.pathParameters['slug']!, type: s.uri.queryParameters['type'])),
       page('/user/cart', (s) => const CartPage()),
       page('/user/Wishlist', (s) => const WishlistPage()),

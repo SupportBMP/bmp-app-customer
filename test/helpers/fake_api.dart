@@ -23,6 +23,10 @@ class ApiReply {
   factory ApiReply.ok(Object? body, {int status = 200, String? message}) =>
       ApiReply({'statusCode': 200, 'body': body, 'message': ?message}, status: status);
 
+  /// How BMP_BE refuses something: HTTP 201 with the failure in the body.
+  factory ApiReply.refused(String message) =>
+      ApiReply({'statusCode': 400, 'status': 'failed', 'message': message, 'body': const {}}, status: 201);
+
   factory ApiReply.error(int status, [Object? message]) =>
       ApiReply({'statusCode': status, 'message': message ?? 'error'}, status: status);
 }

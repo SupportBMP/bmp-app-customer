@@ -86,7 +86,7 @@ class _CartCheckoutPageState extends ConsumerState<CartCheckoutPage> {
           _appliedCoupon = applied;
           _defaultAddress = _addresses.where((a) => str(a['_id']) == str(cart['addressId'])).firstOrNull ?? _addresses.firstOrNull;
           if (str(cart['location']) == ePoojaLocationId) _isEpooja = true;
-          if (cart['amounts'] is Map && cart['amounts']['isPartialPaymentAllowed'] == false && _paymentType == 'partial') {
+          if (!_partialAllowed && _paymentType == 'partial') {
             _paymentType = 'full';
             Toast.show('⚠️ Partial payment is not allowed when a coupon is applied. Switched to Full Payment.');
           }
@@ -272,15 +272,18 @@ class _CartCheckoutPageState extends ConsumerState<CartCheckoutPage> {
     );
   }
 
-  Future<bool> _applyCoupon(Json coupon) async {
+  /// BMP_BE rejects a partial payment on a cart with a coupon.
+  bool get _partialAllowed => _appliedCoupon == null && obj(_cart['amounts'])['isPartialPaymentAllowed'] != false;
+
+  Future<String?> _applyCoupon(Json coupon) async {
     final r = await BmpApi.applyCouponToCart(
         widget.cartId, {'couponId': coupon['_id'], 'couponType': coupon['couponType'], 'paymentMethodId': 'COUPON'}, _token);
     if (r.statusCode == 201 && intOf(obj(r.data)['statusCode']) == 200) {
       await _fetchCart();
       Toast.success('Coupon Code Applied Successfully');
-      return true;
+      return null;
     }
-    return false;
+    return apiMessage(r.data) ?? 'This coupon could not be applied';
   }
 
   Future<void> _removeCoupon() async {
@@ -337,7 +340,7 @@ class _CartCheckoutPageState extends ConsumerState<CartCheckoutPage> {
     final poojas = objList(_cart['pooja']);
     final hasPooja = poojas.isNotEmpty;
     final amounts = obj(_cart['amounts']);
-    final partialAllowed = amounts['isPartialPaymentAllowed'] != false;
+    final partialAllowed = _partialAllowed;
     final canPlace = _addresses.isNotEmpty;
 
     final type = _paymentType == 'partial' && partialAllowed ? 'partialPayment' : 'fullPayment';
@@ -614,10 +617,14 @@ class _CartCheckoutPageState extends ConsumerState<CartCheckoutPage> {
               child: Container(
                 constraints: const BoxConstraints(minWidth: 110),
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                alignment: Alignment.center,
-                child: Text(
-                  canPlace ? 'Place Order' : (_isEpooja ? 'Add Billing Address' : 'Add Puja Address'),
-                  style: AppText.poppins(size: 14, weight: FontWeight.w500, color: canPlace ? Colors.white : AppColors.bluntRed),
+                // Not `alignment:`, which would stretch the bar over the whole page.
+                child: Center(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: Text(
+                    canPlace ? 'Place Order' : (_isEpooja ? 'Add Billing Address' : 'Add Puja Address'),
+                    style: AppText.poppins(size: 14, weight: FontWeight.w500, color: canPlace ? Colors.white : AppColors.bluntRed),
+                  ),
                 ),
               ),
             ),
@@ -716,7 +723,9 @@ class CouponBox extends StatelessWidget {
   const CouponBox({super.key, required this.appliedCoupon, required this.discount, required this.onApply, required this.onRemove});
   final Json? appliedCoupon;
   final num discount;
-  final Future<bool> Function(Json coupon) onApply;
+
+  /// Returns why the coupon was refused, or null once it is applied.
+  final Future<String?> Function(Json coupon) onApply;
   final Future<void> Function() onRemove;
 
   @override
@@ -780,7 +789,7 @@ class CouponBox extends StatelessWidget {
 
   void _openModal(BuildContext context) {
     final code = TextEditingController();
-    bool? valid;
+    String? error;
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: .5),
@@ -819,17 +828,18 @@ class CouponBox extends StatelessWidget {
                       if (r.statusCode == 201 && intOf(d['statusCode']) == 200) {
                         final body = obj(d['body']);
                         final msg = '${str(body['amount'])} ${intOf(body['couponType']) == 1 ? 'Percent' : 'Rupees'}';
-                        final ok = await onApply(body);
-                        setLocal(() => valid = ok);
-                        if (ok && ctx.mounted) {
+                        final refused = await onApply(body);
+                        if (!ctx.mounted) return;
+                        setLocal(() => error = refused);
+                        if (refused == null) {
                           Navigator.of(ctx).pop();
                           Toast.success('You have got $msg discount on your Pooja Booking');
                         }
-                      } else {
-                        setLocal(() => valid = false);
+                      } else if (ctx.mounted) {
+                        setLocal(() => error = apiMessage(d) ?? 'Invalid Coupon');
                       }
-                    } catch (_) {
-                      setLocal(() => valid = false);
+                    } catch (e) {
+                      if (ctx.mounted) setLocal(() => error = apiErrorMessage(e, 'Could not apply the coupon. Please try again.'));
                     }
                   },
                   child: Padding(
@@ -838,10 +848,8 @@ class CouponBox extends StatelessWidget {
                   ),
                 ),
               ),
-              if (valid == false)
-                Padding(padding: const EdgeInsets.only(top: 4), child: Text('Invalid Coupon', style: AppText.poppins(size: 10, color: AppColors.red500))),
-              if (valid == true)
-                Padding(padding: const EdgeInsets.only(top: 4), child: Text('Valid Coupon Code', style: AppText.poppins(size: 10, color: AppColors.green500))),
+              if (error case final message?)
+                Padding(padding: const EdgeInsets.only(top: 4), child: Text(message, style: AppText.poppins(size: 10, color: AppColors.red500))),
             ]),
           ),
         ),

@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/api/client_identity.dart';
 import '../../core/config.dart';
 import '../../core/state/app_state.dart';
 import '../../core/storage/cookies.dart';
@@ -40,7 +41,7 @@ final festivalExperienceProvider = FutureProvider.family<Json?, FxKey>((ref, key
     if (loc != null) params['location'] = loc;
     if (lang != null) params['language'] = lang;
     final uri = Uri.parse(AppConfig.api('festival-experience/resolve')).replace(queryParameters: params);
-    final res = await Dio(BaseOptions(receiveTimeout: const Duration(milliseconds: 2500)))
+    final res = await backendDio(BaseOptions(receiveTimeout: const Duration(milliseconds: 2500)))
         .getUri(uri);
     final body = obj(res.data)['body'];
     return body is Map ? obj(body) : null;
@@ -59,7 +60,7 @@ final festivalLandingProvider = FutureProvider.family<Json?, String>((ref, slug)
     if (lang != null) params['language'] = lang;
     final uri = Uri.parse(AppConfig.api('festival-experience/landing/${Uri.encodeComponent(slug)}'))
         .replace(queryParameters: params.isEmpty ? null : params);
-    final res = await Dio(BaseOptions(receiveTimeout: const Duration(seconds: 5))).getUri(uri);
+    final res = await backendDio(BaseOptions(receiveTimeout: const Duration(seconds: 5))).getUri(uri);
     final body = obj(res.data)['body'];
     return body is Map ? obj(body) : null;
   } catch (_) {

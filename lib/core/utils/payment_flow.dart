@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 
+import '../api/api_client.dart';
 import 'json.dart';
 import 'razorpay.dart';
 
@@ -129,7 +130,7 @@ String _networkMessage(Object e, String fallback) {
   if (e is DioException) {
     if (e.type == DioExceptionType.connectionError) return _noInternet;
     if (_isConnectivity(e)) return _slowServer;
-    if (e.type == DioExceptionType.badResponse) return strOrNull(obj(e.response?.data)['message']) ?? fallback;
+    if (e.type == DioExceptionType.badResponse) return apiErrorMessage(e, fallback);
   }
   return fallback;
 }

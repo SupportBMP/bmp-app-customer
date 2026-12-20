@@ -5,9 +5,11 @@ import 'package:uuid/uuid.dart';
 
 import '../config.dart';
 import '../storage/cookies.dart';
+import 'client_identity.dart';
 
 /// Port of lib/axios-util.ts + pages/api/apiUtils.js.
 ///
+/// BMP_BE calls also say which app is calling (see [ClientIdentity]).
 /// Every call carries `X-MUID`, `X-Request-Id` and a cached `X-Session-Token`
 /// from `POST /auth/session/init`; a 401 caused by the session token is
 /// retried once with a fresh token.
@@ -24,7 +26,7 @@ class ApiClient {
   static const _sessionTokenErrorCode = 'SESSION_TOKEN_INVALID';
   static const _websiteHeaders = {'X-Client-Type': 'website'};
 
-  final Dio _dio = Dio(
+  final Dio _dio = backendDio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 20),
       receiveTimeout: const Duration(seconds: 30),
@@ -48,7 +50,7 @@ class ApiClient {
   }
 
   Future<String> _fetchSessionToken() async {
-    final res = await Dio().post(
+    final res = await backendDio().post(
       AppConfig.api(_sessionInitPath),
       options: Options(headers: {'X-MUID': muid, 'X-Request-Id': _uuid.v4()}),
     );
@@ -149,16 +151,17 @@ class ApiClient {
       _dio.post(_sanitize(url), data: data, options: Options(headers: {...headers, ..._websiteHeaders}));
 }
 
-/// The message BMP_BE put in an error response, if any.
-String apiErrorMessage(Object error, [String fallback = 'Something went wrong']) {
-  if (error is DioException) {
-    final data = error.response?.data;
-    if (data is Map) {
-      final m = data['message'];
-      if (m is String && m.isNotEmpty) return m;
-      if (m is Map && m['message'] is String) return m['message'] as String;
-      if (m is List && m.isNotEmpty) return '${m.first}';
-    }
-  }
-  return fallback;
+/// The `message` in a BMP_BE response body, if any. Refusals (a coupon that
+/// doesn't apply, say) arrive as HTTP 201 with `{statusCode: 400, message}`.
+String? apiMessage(Object? data) {
+  if (data is! Map) return null;
+  final m = data['message'];
+  if (m is String && m.isNotEmpty) return m;
+  if (m is Map && m['message'] is String) return m['message'] as String;
+  if (m is List && m.isNotEmpty) return '${m.first}';
+  return null;
 }
+
+/// The message BMP_BE put in an error response, if any.
+String apiErrorMessage(Object error, [String fallback = 'Something went wrong']) =>
+    (error is DioException ? apiMessage(error.response?.data) : null) ?? fallback;

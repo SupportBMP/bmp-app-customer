@@ -306,6 +306,9 @@ class BmpApi {
         _token,
       );
 
+  /// GET /referrals/me — My Referrals + My Rewards (BMP-30).
+  static Future<Response> myReferrals() => _c.getAuth(_u('/referrals/me'), _token);
+
   static Future<Response> allOrders(int currentPage, int recordsPerPage, {int orderType = 1}) => _c.getAuth(
         _u('/orders/user/?page=${currentPage - 1}&pageSize=$recordsPerPage&sort=createdAt&orderType=$orderType'),
         _token,

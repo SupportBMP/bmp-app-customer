@@ -302,7 +302,7 @@ void main() {
           body: SingleChildScrollView(
             child: CouponBox(appliedCoupon: null, discount: 0, onApply: (c) async {
               applied.add(c);
-              return true;
+              return null;
             }, onRemove: () async => removed++),
           ),
         ),
@@ -320,13 +320,92 @@ void main() {
         tester,
         Scaffold(
           body: SingleChildScrollView(
-            child: CouponBox(appliedCoupon: const {'couponCode': 'FEST10'}, discount: 210, onApply: (_) async => true, onRemove: () async => removed++),
+            child: CouponBox(appliedCoupon: const {'couponCode': 'FEST10'}, discount: 210, onApply: (_) async => null, onRemove: () async => removed++),
           ),
         ),
       );
       await tester.tap(find.text('REMOVE'));
       expect(removed, 1);
       await unmount(tester);
+    });
+
+    group('a coupon on the cart page', () {
+      const coupon = {'_id': 'k1', 'couponName': 'APP100', 'amount': 100, 'couponType': 2};
+      const amounts = {
+        'fullPayment': {'amount': 2000, 'gstAmount': 100, 'discount': 100},
+        'partialPayment': {'amount': 500, 'gstAmount': 25},
+      };
+
+      Future<void> open(WidgetTester tester, {bool withCoupon = false}) async {
+        FakeApi.on('/pooja-cart/', [
+          {
+            ...cart,
+            'amounts': amounts,
+            if (withCoupon) 'paymentMethods': [{'paymentMethodId': 'COUPON', 'couponId': 'k1'}],
+          },
+        ], method: 'GET');
+        FakeApi.on('/pooja-users/address', [address]);
+        FakeApi.on('/auth', {...user, 'isPhoneVerified': true}, method: 'GET');
+        FakeApi.on('coupons/k1', coupon);
+        await pumpApp(tester, const CartCheckoutPage(cartId: 'cart-1'));
+        await pumpFrames(tester, frames: 15);
+        // The sticky bar once filled the screen and hid the coupon box.
+        expect(tester.getTopLeft(find.text('Payable Amount')).dy, greaterThan(phone.height - 120));
+        // The page builds lazily: bring the coupon and payment sections in.
+        await tester.scrollUntilVisible(find.text('Full Payment'), 150, scrollable: find.byType(Scrollable).first);
+        await pumpFrames(tester, frames: 3);
+      }
+
+      Future<void> enter(WidgetTester tester) async {
+        await tester.tap(find.text('Apply Coupons'));
+        await pumpFrames(tester, frames: 4);
+        await tester.enterText(find.byType(TextField).last, 'APP100');
+        await tester.tap(find.text('APPLY'));
+        await pumpFrames(tester, frames: 4);
+      }
+
+      testWidgets('refused by validate: shows the backend message', (tester) async {
+        const message = 'This offer is only available on the website';
+        FakeApi.onReply('coupons/validate', (_) => ApiReply.refused(message));
+        await open(tester);
+        await enter(tester);
+        expect(find.text(message), findsOneWidget);
+        expect(find.text('Invalid Coupon'), findsNothing);
+        expect(FakeApi.where('/payment-method'), isEmpty);
+        await unmount(tester);
+      });
+
+      testWidgets('refused by the cart: shows the backend message', (tester) async {
+        const message = 'This offer is valid on bookings of ₹5,000 or more';
+        FakeApi.on('coupons/validate', coupon, status: 201);
+        FakeApi.onReply('/payment-method', (_) => ApiReply.refused(message));
+        await open(tester);
+        await enter(tester);
+        expect(find.text(message), findsOneWidget);
+        await unmount(tester);
+      });
+
+      testWidgets('applied: partial payment is not offered', (tester) async {
+        await open(tester);
+        expect(find.text('Partial Payment'), findsOneWidget);
+        await unmount(tester);
+        await open(tester, withCoupon: true);
+        expect(find.text('APP100'), findsOneWidget);
+        expect(find.text('Partial Payment'), findsNothing);
+        expect(find.text('Full Payment'), findsOneWidget);
+        await unmount(tester);
+      });
+
+      testWidgets('refused again when placing the order: shows the backend message', (tester) async {
+        const message = 'This offer has already been used on this device';
+        FakeApi.onReply('/orders', (_) => ApiReply.refused(message), method: 'POST');
+        await open(tester, withCoupon: true);
+        await tester.tap(find.textContaining(RegExp('place order', caseSensitive: false)).last);
+        await pumpFrames(tester, frames: 4);
+        expect((FakeApi.where('/orders', method: 'POST').single.data! as Map)['paymentType'], 'full');
+        expect(find.text(message), findsOneWidget);
+        await unmount(tester);
+      });
     });
 
     testWidgets('CartItemPooja shows the pooja in the cart', (tester) async {

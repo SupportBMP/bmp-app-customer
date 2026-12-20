@@ -27,6 +27,7 @@ const _exploreLinks = [
 const _accountLinks = [
   (LucideIcons.user, 'My Profile', '/user/profile'),
   (LucideIcons.shoppingBag, 'My Orders', '/user/orders'),
+  (LucideIcons.gift, 'My Referrals', '/user/referrals'),
   (LucideIcons.shoppingCart, 'My Cart', '/user/cart'),
   (LucideIcons.heart, 'Wishlist', '/user/Wishlist'),
   (LucideIcons.mapPin, 'Saved Addresses', '/user/address'),

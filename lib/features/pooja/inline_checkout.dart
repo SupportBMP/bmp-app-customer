@@ -116,6 +116,10 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
   final _coupon = TextEditingController();
   Json? _appliedCoupon;
   bool _couponLoading = false;
+
+  /// Why the last coupon was refused, shown under the field: a toast would sit
+  /// behind this sheet.
+  String? _couponError;
   String _payType = 'full';
   final _extraNotes = TextEditingController();
 
@@ -405,10 +409,14 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
   // ── Coupon ──────────────────────────────────────────────────────────────────
   Future<void> _applyCoupon() async {
     if (_coupon.text.trim().isEmpty) {
-      Toast.error('Enter a coupon code');
+      setState(() => _couponError = 'Enter a coupon code');
       return;
     }
-    setState(() => _couponLoading = true);
+    setState(() {
+      _couponLoading = true;
+      _couponError = null;
+    });
+    String? error;
     try {
       final v = await BmpApi.validateCoupon({'couponCode': _coupon.text.trim()}, _token);
       final vd = obj(v.data);
@@ -420,19 +428,29 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
           _token,
         );
         if (intOf(obj(a.data)['statusCode']) == 200) {
-          setState(() => _appliedCoupon = d);
+          if (!mounted) return;
+          setState(() {
+            _appliedCoupon = d;
+            // BMP_BE rejects a partial payment on a cart with a coupon.
+            _payType = 'full';
+          });
           await _fetchCart(str(_cart?['_id']));
           Toast.success('${str(d['amount'])}${intOf(d['couponType']) == 1 ? '%' : '₹'} discount applied!');
         } else {
-          Toast.error('Could not apply coupon');
+          error = apiMessage(a.data) ?? 'Could not apply coupon';
         }
       } else {
-        Toast.error('Invalid coupon code');
+        error = apiMessage(vd) ?? 'Invalid coupon code';
       }
-    } catch (_) {
-      Toast.error('Invalid coupon code');
+    } catch (e) {
+      error = apiErrorMessage(e, 'Could not apply the coupon. Please try again.');
     } finally {
-      if (mounted) setState(() => _couponLoading = false);
+      if (mounted) {
+        setState(() {
+          _couponLoading = false;
+          _couponError = error;
+        });
+      }
     }
   }
 
@@ -446,6 +464,7 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
     } catch (_) {}
     setState(() {
       _appliedCoupon = null;
+      _couponError = null;
       _coupon.clear();
     });
     await _fetchCart(str(_cart?['_id']));
@@ -1283,7 +1302,7 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
           ],
         ]),
       ),
-      if (!_isEpooja && cartAmounts['isPartialPaymentAllowed'] != false) ...[
+      if (!_isEpooja && _appliedCoupon == null && cartAmounts['isPartialPaymentAllowed'] != false) ...[
         const SizedBox(height: 16),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: _payOption('full', 'Full Payment', 'Pay everything now')),
@@ -1339,6 +1358,7 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
                 enabled: _payType != 'partial',
                 textCapitalization: TextCapitalization.characters,
                 onChanged: (v) {
+                  _couponError = null;
                   final up = v.toUpperCase();
                   if (up != v) _coupon.value = _coupon.value.copyWith(text: up);
                 },
@@ -1360,6 +1380,11 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
                 _couponLoading || _coupon.text.trim().isEmpty || _payType == 'partial' ? null : _applyCoupon,
                 height: 46),
           ]),
+          if (_couponError case final message?)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(message, style: AppText.poppins(size: 12, color: AppColors.red500)),
+            ),
         ])
       else
         Container(

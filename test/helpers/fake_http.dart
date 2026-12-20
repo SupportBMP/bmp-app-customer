@@ -10,6 +10,9 @@ class FakeHttpOverrides extends HttpOverrides {
   FakeHttpOverrides(this.png);
   final List<int> png;
 
+  /// Requests that went out on their own HttpClient (not through FakeApi).
+  static final requests = <HttpClientRequest>[];
+
   @override
   HttpClient createHttpClient(SecurityContext? context) => _Client(png);
 }
@@ -32,7 +35,11 @@ class _Client implements HttpClient {
   String? userAgent;
 
   @override
-  Future<HttpClientRequest> openUrl(String method, Uri url) async => _Request(method, url, png);
+  Future<HttpClientRequest> openUrl(String method, Uri url) async {
+    final request = _Request(method, url, png);
+    FakeHttpOverrides.requests.add(request);
+    return request;
+  }
   @override
   Future<HttpClientRequest> getUrl(Uri url) => openUrl('GET', url);
   @override
