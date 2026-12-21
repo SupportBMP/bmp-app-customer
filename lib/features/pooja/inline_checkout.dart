@@ -20,6 +20,7 @@ import '../../core/widgets/site_image.dart';
 import '../../core/widgets/toast.dart';
 import '../address/address_widgets.dart';
 import '../booking/booking_success.dart';
+import '../booking/coupon_picker.dart';
 
 const _maroon = Color(0xFF7B1520);
 const _maroonHover = Color(0xFF9B1F2F);
@@ -113,13 +114,7 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
   Json? _pickedAddress;
 
   // Step 3
-  final _coupon = TextEditingController();
   Json? _appliedCoupon;
-  bool _couponLoading = false;
-
-  /// Why the last coupon was refused, shown under the field: a toast would sit
-  /// behind this sheet.
-  String? _couponError;
   String _payType = 'full';
   final _extraNotes = TextEditingController();
 
@@ -130,7 +125,7 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
   @override
   void initState() {
     super.initState();
-    for (final c in [_phone, _otp, _coupon]) {
+    for (final c in [_phone, _otp]) {
       c.addListener(() => setState(() {}));
     }
     Occasions.load().then((m) {
@@ -142,7 +137,7 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
 
   @override
   void dispose() {
-    for (final c in [_notes, _phone, _otp, _coupon, _extraNotes]) {
+    for (final c in [_notes, _phone, _otp, _extraNotes]) {
       c.dispose();
     }
     super.dispose();
@@ -407,51 +402,25 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
   }
 
   // ── Coupon ──────────────────────────────────────────────────────────────────
-  Future<void> _applyCoupon() async {
-    if (_coupon.text.trim().isEmpty) {
-      setState(() => _couponError = 'Enter a coupon code');
-      return;
+  /// Returns why the coupon was refused, or null once it is applied.
+  Future<String?> _applyCouponToCart(Json coupon) async {
+    final a = await BmpApi.applyCouponToCart(
+      str(_cart?['_id']),
+      {'couponId': coupon['_id'], 'couponType': coupon['couponType'], 'paymentMethodId': 'COUPON'},
+      _token,
+    );
+    if (intOf(obj(a.data)['statusCode']) != 200) {
+      return apiMessage(a.data) ?? 'Could not apply the coupon. Please try again.';
     }
+    if (!mounted) return null;
     setState(() {
-      _couponLoading = true;
-      _couponError = null;
+      _appliedCoupon = coupon;
+      // BMP_BE rejects a partial payment on a cart with a coupon.
+      _payType = 'full';
     });
-    String? error;
-    try {
-      final v = await BmpApi.validateCoupon({'couponCode': _coupon.text.trim()}, _token);
-      final vd = obj(v.data);
-      if (intOf(vd['statusCode']) == 200) {
-        final d = obj(vd['body']);
-        final a = await BmpApi.applyCouponToCart(
-          str(_cart?['_id']),
-          {'couponId': d['_id'], 'couponType': d['couponType'], 'paymentMethodId': 'COUPON'},
-          _token,
-        );
-        if (intOf(obj(a.data)['statusCode']) == 200) {
-          if (!mounted) return;
-          setState(() {
-            _appliedCoupon = d;
-            // BMP_BE rejects a partial payment on a cart with a coupon.
-            _payType = 'full';
-          });
-          await _fetchCart(str(_cart?['_id']));
-          Toast.success('${str(d['amount'])}${intOf(d['couponType']) == 1 ? '%' : '₹'} discount applied!');
-        } else {
-          error = apiMessage(a.data) ?? 'Could not apply coupon';
-        }
-      } else {
-        error = apiMessage(vd) ?? 'Invalid coupon code';
-      }
-    } catch (e) {
-      error = apiErrorMessage(e, 'Could not apply the coupon. Please try again.');
-    } finally {
-      if (mounted) {
-        setState(() {
-          _couponLoading = false;
-          _couponError = error;
-        });
-      }
-    }
+    await _fetchCart(str(_cart?['_id']));
+    Toast.success('Coupon ${str(coupon['couponName'])} applied!');
+    return null;
   }
 
   Future<void> _removeCoupon() async {
@@ -464,8 +433,6 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
     } catch (_) {}
     setState(() {
       _appliedCoupon = null;
-      _couponError = null;
-      _coupon.clear();
     });
     await _fetchCart(str(_cart?['_id']));
     Toast.success('Coupon removed');
@@ -1343,49 +1310,7 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
       ),
       const SizedBox(height: 16),
       if (_appliedCoupon == null)
-        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            const Icon(LucideIcons.tag, size: 11, color: AppColors.gray600),
-            const SizedBox(width: 6),
-            Expanded(child: Text('Coupon Code', style: AppText.poppins(size: 12, weight: FontWeight.w700, color: AppColors.gray600))),
-            Text('(Not applicable on partial pay)', style: AppText.poppins(size: 9, color: const Color(0xCCF43F5E))),
-          ]),
-          const SizedBox(height: 6),
-          Row(children: [
-            Expanded(
-              child: TextField(
-                controller: _coupon,
-                enabled: _payType != 'partial',
-                textCapitalization: TextCapitalization.characters,
-                onChanged: (v) {
-                  _couponError = null;
-                  final up = v.toUpperCase();
-                  if (up != v) _coupon.value = _coupon.value.copyWith(text: up);
-                },
-                style: AppText.sans(size: 14, weight: FontWeight.w700, letterSpacing: 1.5),
-                decoration: InputDecoration(
-                  hintText: _payType == 'partial' ? 'COUPONS DISABLED' : 'ENTER CODE',
-                  hintStyle: AppText.poppins(size: 14, color: AppColors.gray400),
-                  filled: true,
-                  fillColor: _payType == 'partial' ? AppColors.gray50 : Colors.white,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.gray200)),
-                  disabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.gray100)),
-                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: _maroon)),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            _maroonButton(_couponLoading ? '...' : 'Apply',
-                _couponLoading || _coupon.text.trim().isEmpty || _payType == 'partial' ? null : _applyCoupon,
-                height: 46),
-          ]),
-          if (_couponError case final message?)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(message, style: AppText.poppins(size: 12, color: AppColors.red500)),
-            ),
-        ])
+        CouponPicker(cart: _cart, onApply: _applyCouponToCart, enabled: _payType != 'partial')
       else
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -1404,7 +1329,7 @@ class _InlineCheckoutState extends State<_InlineCheckout> {
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(str(_appliedCoupon!['couponCode']), style: AppText.poppins(size: 12, weight: FontWeight.w700, color: const Color(0xFF166534))),
+                Text(str(_appliedCoupon!['couponName']), style: AppText.poppins(size: 12, weight: FontWeight.w700, color: const Color(0xFF166534))),
                 Text('${str(_appliedCoupon!['amount'])}${intOf(_appliedCoupon!['couponType']) == 1 ? '%' : '₹'} discount applied',
                     style: AppText.poppins(size: 12, color: AppColors.green600)),
               ]),

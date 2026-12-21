@@ -1,6 +1,7 @@
 import 'package:bmp_app/core/storage/cookies.dart';
 import 'package:bmp_app/core/utils/ritual_steps.dart';
 import 'package:bmp_app/core/widgets/site_image.dart';
+import 'package:bmp_app/features/booking/coupon_picker.dart';
 import 'package:bmp_app/features/pooja/category_index_page.dart';
 import 'package:bmp_app/features/pooja/enquiry_nudge.dart';
 import 'package:bmp_app/features/pooja/inline_checkout.dart';
@@ -531,14 +532,18 @@ void main() {
       await pumpFrames(tester, frames: 4);
     }
 
+    Future<void> openCoupons(WidgetTester tester) async {
+      final entry = find.text('Apply coupon');
+      await tester.ensureVisible(entry);
+      await tester.tap(entry);
+      await pumpFrames(tester, frames: 6);
+    }
+
     Future<void> apply(WidgetTester tester) async {
-      final field = find.widgetWithText(TextField, 'ENTER CODE');
-      await tester.ensureVisible(field);
-      await tester.enterText(field, 'APP100');
+      await tester.enterText(find.widgetWithText(TextField, 'Enter coupon code'), 'app100');
       await pumpFrames(tester, frames: 2);
-      await tester.ensureVisible(find.text('Apply'));
-      await tester.tap(find.text('Apply'));
-      await pumpFrames(tester, frames: 4);
+      await tester.tap(find.text('APPLY').first);
+      await pumpFrames(tester, frames: 8);
     }
 
     /// In the sheet itself: a toast would be hidden behind it.
@@ -550,16 +555,74 @@ void main() {
       await openPayment(tester);
 
       FakeApi.onReply('coupons/validate', (_) => ApiReply.refused(web));
+      await openCoupons(tester);
       await apply(tester);
       expect(inSheet(web), findsOneWidget);
+      expect(FakeApi.where('coupons/validate').single.data, {'couponCode': 'APP100'});
 
       FakeApi.on('coupons/validate', coupon, status: 201);
       FakeApi.onReply('/payment-method', (_) => ApiReply.refused(min));
-      await tester.tap(find.text('Apply'));
-      await pumpFrames(tester, frames: 4);
+      await apply(tester);
       expect(inSheet(web), findsNothing);
       expect(inSheet(min), findsOneWidget);
       expect(find.text('Partial Pay'), findsOneWidget, reason: 'no coupon, so partial stays available');
+      await unmount(tester);
+    });
+
+    testWidgets('many coupons: one strip, the rest in a scrolling sheet', (tester) async {
+      const used = 'You have already used this offer';
+      FakeApi.on('coupons/offers', [
+        {'_id': 'big', 'couponName': 'BIG900', 'amount': 900, 'couponType': 0, 'minOrderAmount': 5000},
+        {'_id': 'prem', 'couponName': 'PREM800', 'amount': 800, 'couponType': 0, 'allowedPackageTypes': ['premium']},
+        {'_id': 'best', 'couponName': 'BEST300', 'amount': 300, 'couponType': 0, 'terms': 'Full payment only.\n\nOne use per customer.'},
+        {'_id': 'ten', 'couponName': 'TEN', 'amount': 10, 'couponType': 1, 'maxDiscount': 500},
+        for (var i = 0; i < 20; i++) {'_id': 'x$i', 'couponName': 'EXTRA$i', 'amount': 5, 'couponType': 0},
+      ]);
+      await openPayment(tester);
+      // Worth most among those this cart qualifies for (booking value 2000).
+      expect(find.textContaining('with BEST300'), findsOneWidget);
+      expect(find.text('APPLY'), findsOneWidget);
+      expect(tester.getSize(find.byType(CouponPicker)).height, lessThan(120));
+
+      FakeApi.onReply('/payment-method', (_) => ApiReply.refused(used));
+      await tester.ensureVisible(find.byType(CouponPicker));
+      await tester.tap(find.text('APPLY'));
+      await pumpFrames(tester, frames: 4);
+      expect(find.text(used), findsOneWidget);
+
+      await tester.ensureVisible(find.text('View all 24 coupons'));
+      await tester.tap(find.text('View all 24 coupons'));
+      await pumpFrames(tester, frames: 8);
+      expect(find.text('Available coupons (24)'), findsOneWidget);
+      expect(find.text('Min. booking ₹5,000'), findsOneWidget);
+
+      final list = find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable)).first;
+      await tester.scrollUntilVisible(find.text('Terms & Conditions'), 100, scrollable: list);
+      await tester.tap(find.text('Terms & Conditions'));
+      await pumpFrames(tester, frames: 2);
+      expect(find.text('One use per customer.'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('EXTRA19'), 300, scrollable: list);
+      expect(find.text('Enter coupon code'), findsOneWidget, reason: 'the code field stays put');
+
+      FakeApi.on('/payment-method', {}, status: 201);
+      await tester.tap(find.text('APPLY').last);
+      await pumpFrames(tester, frames: 8);
+      expect((FakeApi.where('/payment-method').last.data! as Map)['couponId'], startsWith('x'));
+      expect(find.text('Available coupons (24)'), findsNothing);
+      expect(inSheet('Remove'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('coupons are off while partial pay is selected', (tester) async {
+      FakeApi.on('coupons/offers', [{...coupon, 'couponType': 0}]);
+      await openPayment(tester);
+      await tester.tap(find.text('Partial Pay'));
+      await pumpFrames(tester, frames: 2);
+      expect(find.text('Not available with partial payment'), findsOneWidget);
+      await tester.ensureVisible(find.text('Apply coupon'));
+      await tester.tap(find.text('Apply coupon'));
+      await pumpFrames(tester, frames: 6);
+      expect(find.text('Enter coupon code'), findsNothing);
       await unmount(tester);
     });
 
@@ -570,6 +633,7 @@ void main() {
       FakeApi.on('/payment-method', {}, status: 201);
       FakeApi.onReply('/orders', (_) => ApiReply.refused(used), method: 'POST');
       expect(find.text('Partial Pay'), findsOneWidget);
+      await openCoupons(tester);
       await apply(tester);
       expect(find.text('Partial Pay'), findsNothing);
 

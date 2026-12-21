@@ -30,7 +30,8 @@ class ClientIdentity {
     return id;
   }
 
-  static String? get _platform => switch (defaultTargetPlatform) {
+  /// Null where the app isn't released (web, desktop builds).
+  static String? get platform => switch (defaultTargetPlatform) {
         TargetPlatform.android => 'android',
         TargetPlatform.iOS => 'ios',
         _ => null,
@@ -49,7 +50,7 @@ class ClientIdentity {
   static bool isBackend(Uri uri) => uri.scheme == _api.scheme && uri.host == _api.host && uri.port == _api.port;
 
   static Future<Map<String, String>> headers() async {
-    final platform = _platform;
+    final platform = ClientIdentity.platform;
     if (platform == null) return const {};
     return {
       'X-App-Platform': platform,

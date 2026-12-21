@@ -4,6 +4,7 @@ import '../config.dart';
 import '../notifications/push_notifications.dart';
 import '../storage/cookies.dart';
 import 'api_client.dart';
+import 'client_identity.dart';
 
 /// Port of the in-scope functions in bmp_fe/pages/api/index.js.
 /// Temple, ecommerce and admin endpoints are intentionally left out.
@@ -247,6 +248,10 @@ class BmpApi {
 
   static Future<Response> validateCoupon(Map<String, dynamic> body, [String? accessToken]) =>
       _c.post(_u('coupons/validate'), body, accessToken ?? _token);
+
+  /// Public coupons marked "Show as an offer to customers" for this platform.
+  static Future<Response> couponOffers() =>
+      _c.get(_u('coupons/offers?platform=${ClientIdentity.platform ?? 'web'}'));
 
   static Future<Response> applyCouponToCart(String cartId, Map<String, dynamic> body, [String? accessToken]) =>
       _c.post(_u('pooja-cart/$cartId/payment-method'), body, accessToken ?? _token);

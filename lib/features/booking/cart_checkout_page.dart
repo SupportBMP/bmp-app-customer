@@ -22,6 +22,7 @@ import '../../core/widgets/site_image.dart';
 import '../../core/widgets/toast.dart';
 import '../address/address_widgets.dart';
 import 'booking_success.dart';
+import 'coupon_picker.dart';
 
 /// pages/booking/[slug].jsx — cart checkout for a pooja cart item.
 class CartCheckoutPage extends ConsumerStatefulWidget {
@@ -283,7 +284,7 @@ class _CartCheckoutPageState extends ConsumerState<CartCheckoutPage> {
       Toast.success('Coupon Code Applied Successfully');
       return null;
     }
-    return apiMessage(r.data) ?? 'This coupon could not be applied';
+    return apiMessage(r.data) ?? 'Could not apply the coupon. Please try again.';
   }
 
   Future<void> _removeCoupon() async {
@@ -422,6 +423,7 @@ class _CartCheckoutPageState extends ConsumerState<CartCheckoutPage> {
             if (hasPooja) ...[
               const SizedBox(height: 40),
               CouponBox(
+                cart: _cart,
                 appliedCoupon: _appliedCoupon,
                 discount: numOf(pick(amounts, ['fullPayment', 'discount'])),
                 onApply: _applyCoupon,
@@ -718,9 +720,10 @@ class CartItemPooja extends StatelessWidget {
       ]);
 }
 
-/// bookingComponent/CouponComponent.jsx + CouponSelectionModal.jsx
+/// bookingComponent/CouponComponent.jsx
 class CouponBox extends StatelessWidget {
-  const CouponBox({super.key, required this.appliedCoupon, required this.discount, required this.onApply, required this.onRemove});
+  const CouponBox({super.key, required this.cart, required this.appliedCoupon, required this.discount, required this.onApply, required this.onRemove});
+  final Json cart;
   final Json? appliedCoupon;
   final num discount;
 
@@ -731,26 +734,7 @@ class CouponBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = appliedCoupon;
-    if (c == null) {
-      return GestureDetector(
-        onTap: () => _openModal(context),
-        child: Container(
-          height: 80,
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0x33CBD5E1),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: AppColors.lightGrey, width: 2),
-          ),
-          child: Row(children: [
-            const Opacity(opacity: .8, child: SiteImage('/icons/Group6937.svg', width: 60, height: 60, fit: BoxFit.contain, placeholderColor: Colors.transparent)),
-            const SizedBox(width: 20),
-            Expanded(child: Text('Apply Coupons', style: AppText.poppins(size: 14, weight: FontWeight.w500))),
-            const Icon(Icons.arrow_forward, size: 16),
-          ]),
-        ),
-      );
-    }
+    if (c == null) return CouponPicker(cart: cart, onApply: onApply);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: AppColors.lightGrey, width: 2)),
@@ -784,76 +768,6 @@ class CouponBox extends StatelessWidget {
           ]),
         ),
       ]),
-    );
-  }
-
-  void _openModal(BuildContext context) {
-    final code = TextEditingController();
-    String? error;
-    showDialog(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: .5),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => Dialog(
-          backgroundColor: Colors.white,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 20),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Row(children: [
-                Expanded(child: Text('Apply Coupon', style: AppText.poppins(size: 16))),
-                GestureDetector(onTap: () => Navigator.of(ctx).pop(), child: const Text('×', style: TextStyle(fontSize: 20, color: AppColors.gray500))),
-              ]),
-              const SizedBox(height: 16),
-              TextField(
-                controller: code,
-                style: AppText.poppins(size: 16),
-                decoration: InputDecoration(
-                  hintText: 'Enter Coupon Code',
-                  hintStyle: AppText.poppins(size: 16, color: AppColors.gray400),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: const BorderSide(color: AppColors.gray200)),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Material(
-                color: AppColors.bluntRed,
-                borderRadius: BorderRadius.circular(6),
-                child: InkWell(
-                  onTap: () async {
-                    try {
-                      final r = await BmpApi.validateCoupon({'couponCode': code.text}, Cookies.get('accessToken'));
-                      final d = obj(r.data);
-                      if (r.statusCode == 201 && intOf(d['statusCode']) == 200) {
-                        final body = obj(d['body']);
-                        final msg = '${str(body['amount'])} ${intOf(body['couponType']) == 1 ? 'Percent' : 'Rupees'}';
-                        final refused = await onApply(body);
-                        if (!ctx.mounted) return;
-                        setLocal(() => error = refused);
-                        if (refused == null) {
-                          Navigator.of(ctx).pop();
-                          Toast.success('You have got $msg discount on your Pooja Booking');
-                        }
-                      } else if (ctx.mounted) {
-                        setLocal(() => error = apiMessage(d) ?? 'Invalid Coupon');
-                      }
-                    } catch (e) {
-                      if (ctx.mounted) setLocal(() => error = apiErrorMessage(e, 'Could not apply the coupon. Please try again.'));
-                    }
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Text('APPLY', textAlign: TextAlign.center, style: AppText.poppins(size: 16, color: Colors.white)),
-                  ),
-                ),
-              ),
-              if (error case final message?)
-                Padding(padding: const EdgeInsets.only(top: 4), child: Text(message, style: AppText.poppins(size: 10, color: AppColors.red500))),
-            ]),
-          ),
-        ),
-      ),
     );
   }
 }

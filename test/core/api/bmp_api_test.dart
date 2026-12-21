@@ -71,6 +71,7 @@ void main() {
     'testimonials': (() => BmpApi.testimonials(1, 10), u('/testimonials/?page=0&pageSize=10')),
     'blogBySlug': (() => BmpApi.blogBySlug('s'), u('blogs?slug=s')),
     'allBlogs': (() => BmpApi.allBlogs(0, 9), u('blogs?page=0&pageSize=9&expand=all')),
+    'couponOffers': (BmpApi.couponOffers, u('coupons/offers?platform=android')),
     'festivalExperience': (() => BmpApi.festivalExperience('?x=1'), u('festival-experience?x=1')),
   };
 

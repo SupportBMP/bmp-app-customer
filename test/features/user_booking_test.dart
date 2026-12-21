@@ -300,27 +300,29 @@ void main() {
         tester,
         Scaffold(
           body: SingleChildScrollView(
-            child: CouponBox(appliedCoupon: null, discount: 0, onApply: (c) async {
+            child: CouponBox(cart: const {}, appliedCoupon: null, discount: 0, onApply: (c) async {
               applied.add(c);
               return null;
             }, onRemove: () async => removed++),
           ),
         ),
       );
-      await tester.tap(find.text('Apply Coupons'));
+      await tester.tap(find.text('Apply coupon'));
       await pumpFrames(tester, frames: 4);
       await tester.enterText(find.byType(TextField).last, 'FEST10');
+      await pumpFrames(tester, frames: 1);
       await tester.tap(find.text('APPLY'));
       await pumpFrames(tester, frames: 4);
       expect(FakeApi.where('coupons/validate').single.data, {'couponCode': 'FEST10'});
       expect(applied.single['couponCode'], 'FEST10');
+      expect(find.byType(BottomSheet), findsNothing);
       await unmount(tester);
 
       await pumpApp(
         tester,
         Scaffold(
           body: SingleChildScrollView(
-            child: CouponBox(appliedCoupon: const {'couponCode': 'FEST10'}, discount: 210, onApply: (_) async => null, onRemove: () async => removed++),
+            child: CouponBox(cart: const {}, appliedCoupon: const {'couponCode': 'FEST10'}, discount: 210, onApply: (_) async => null, onRemove: () async => removed++),
           ),
         ),
       );
@@ -357,9 +359,10 @@ void main() {
       }
 
       Future<void> enter(WidgetTester tester) async {
-        await tester.tap(find.text('Apply Coupons'));
+        await tester.tap(find.text('Apply coupon'));
         await pumpFrames(tester, frames: 4);
         await tester.enterText(find.byType(TextField).last, 'APP100');
+        await pumpFrames(tester, frames: 1);
         await tester.tap(find.text('APPLY'));
         await pumpFrames(tester, frames: 4);
       }
@@ -372,6 +375,26 @@ void main() {
         expect(find.text(message), findsOneWidget);
         expect(find.text('Invalid Coupon'), findsNothing);
         expect(FakeApi.where('/payment-method'), isEmpty);
+        await unmount(tester);
+      });
+
+      testWidgets('picked from the sheet: refusal shows on the card, success closes the sheet', (tester) async {
+        const message = 'You have already used this offer';
+        FakeApi.on('coupons/offers', [{...coupon, 'couponType': 0, 'minOrderAmount': 9000}]);
+        FakeApi.onReply('/payment-method', (_) => ApiReply.refused(message));
+        await open(tester);
+        expect(find.text('1 coupon available'), findsOneWidget, reason: 'below its minimum, so not suggested');
+        await tester.tap(find.text('Apply coupon'));
+        await pumpFrames(tester, frames: 4);
+        expect(find.text('Available coupons (1)'), findsOneWidget);
+        await tester.tap(find.text('APPLY').last);
+        await pumpFrames(tester, frames: 4);
+        expect(find.text(message), findsOneWidget);
+
+        FakeApi.on('/payment-method', {}, status: 201);
+        await tester.tap(find.text('APPLY').last);
+        await pumpFrames(tester, frames: 8);
+        expect(find.byType(BottomSheet), findsNothing);
         await unmount(tester);
       });
 
