@@ -59,6 +59,28 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('HomePage asks a new visitor for city and language, once', (tester) async {
+    await Cookies.prefs.remove('asked_place');
+    await pumpApp(tester, const HomePage());
+    await pumpFrames(tester, frames: 10);
+    expect(find.text('Pujas the way your family does them'), findsOneWidget);
+    expect(find.text('Choose a city to continue'), findsOneWidget);
+    await tester.tap(find.text('Pune').last);
+    await pumpFrames(tester, frames: 3);
+    expect(find.text('Choose a language to continue'), findsOneWidget);
+    await tester.ensureVisible(find.text('Tamil Vadhyar'));
+    await pumpFrames(tester, frames: 3);
+    await tester.tap(find.text('Tamil Vadhyar'));
+    await pumpFrames(tester, frames: 3);
+    await tester.tap(find.text('Show pujas in Pune · Tamil'));
+    await pumpFrames(tester, frames: 6);
+    expect(find.text('Pujas the way your family does them'), findsNothing);
+    expect(Cookies.get('location_name'), 'pune');
+    expect(Cookies.get('language'), 'lang-ta');
+    expect(Cookies.prefs.getBool('asked_place'), isTrue);
+    await unmount(tester);
+  });
+
   testWidgets('HomePage follows a stored post-login redirect', (tester) async {
     Cookies.set('redirectUrl', '/user/orders');
     await pumpApp(tester, const HomePage());

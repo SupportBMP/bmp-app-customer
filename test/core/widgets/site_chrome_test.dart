@@ -28,6 +28,14 @@ void main() {
       expect(capitalizeWords('a  b'), 'A  B');
       expect(capitalizeWords(''), '');
     });
+    test('priestLabel uses the language\'s own script; unknown ones stay plain', () {
+      expect(priestLabel('Tamil'), ('தமிழ்', 'Tamil Vadhyar'));
+      expect(priestLabel('english'), ('English', null));
+    });
+    test('languagesFor lists the city\'s own language first', () {
+      expect(languagesFor('Chennai', ['Hindi', 'Marathi', 'Tamil']), ['Tamil', 'Hindi', 'Marathi']);
+      expect(languagesFor('E-Pooja', ['Hindi', 'Tamil']), ['Hindi', 'Tamil']);
+    });
     test('displayName prefers userName, then name', () {
       expect(displayName({'userName': 'A', 'name': 'B'}), 'A');
       expect(displayName({'userName': '', 'name': 'B'}), 'B');
@@ -153,7 +161,7 @@ void main() {
       await pumpApp(tester, page(onCity: cities.add, onLang: langs.add));
       await tester.tap(find.text('Hindi'));
       await pumpFrames(tester, frames: 5);
-      await tester.tap(find.text('Tamil').last);
+      await tester.tap(find.text('Tamil Vadhyar'));
       await tester.pump();
       await tester.tap(find.textContaining('Show pujas in'));
       await pumpFrames(tester, frames: 5);
@@ -345,7 +353,7 @@ void main() {
       final r = showPreferencesSheet(ctx, city: 'bangalore', language: 'hindi', focusLanguage: true);
       await pumpFrames(tester, frames: 6);
       expect(find.text('Use my current location'), findsOneWidget);
-      expect(find.text('The pandit will perform your puja in this language.'), findsOneWidget);
+      expect(find.text('Your priest will speak this language and follow its traditions.'), findsOneWidget);
       await tester.tapAt(const Offset(200, 10));
       await pumpFrames(tester, frames: 6);
       expect(await r, isNull);
@@ -376,7 +384,7 @@ void main() {
       await tester.enterText(find.byType(TextField), 'satya');
       await tester.pump(const Duration(milliseconds: 450));
       await pumpFrames(tester, frames: 5);
-      final call = FakeApi.where('/pooja/find').single;
+      final call = FakeApi.where('/pooja/find').first;
       expect(call.uri.queryParameters['t'], 'satya');
       expect(call.uri.queryParameters['location'], 'loc-blr');
       expect(find.text('Satyanarayan Puja 1'), findsOneWidget);
@@ -385,6 +393,74 @@ void main() {
       await pumpFrames(tester, frames: 5);
       expect(find.text('route:/hindi/bangalore/pooja/satyanarayan-puja-1'), findsOneWidget);
       expect(Cookies.prefs.getStringList('recent_pooja_searches'), ['satya']);
+      await unmount(tester);
+    });
+
+    testWidgets('a pooja offered only in another language is nudged, and opens there', (tester) async {
+      Map<String, dynamic> rec(String name, String slug, String lang) =>
+          {'name': name, 'slug': slug, 'language': [lang], 'location': ['loc-pune', 'loc-blr'], 'status': true};
+      FakeApi.onReply('/pooja/find', (c) => ApiReply({
+            'status': 'True',
+            'body': c.uri.queryParameters.containsKey('language')
+                ? [rec('Seedha Daan', 'seedha-daan', 'lang-hi')]
+                : [rec('Taddinam ', 'taddinam-', 'lang-ta')],
+          }));
+      final ctx = await host(tester);
+      openPoojaSearch(ctx, city: 'Bangalore', language: 'Hindi');
+      await pumpFrames(tester, frames: 5);
+      await tester.enterText(find.byType(TextField), 'Tadinam Puja');
+      await tester.pump(const Duration(milliseconds: 450));
+      await pumpFrames(tester, frames: 5);
+      expect(FakeApi.where('/pooja/find').map((c) => c.uri.queryParameters['t']).toSet(), {'tadinam'});
+      expect(find.text('“Tadinam Puja” isn’t listed in Hindi · Bangalore'), findsOneWidget);
+      expect(find.text('Available in Tamil · Bangalore'), findsOneWidget);
+      expect(find.text('Related pujas in Hindi · Bangalore'), findsOneWidget);
+      await tester.tap(find.text('Taddinam'));
+      await pumpFrames(tester, frames: 5);
+      expect(find.text('route:/tamil/bangalore/pooja/taddinam-'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('a settled search with no match here is reported once', (tester) async {
+      FakeApi.onReply('/pooja/find', (_) => const ApiReply({'status': 'True', 'body': []}));
+      final ctx = await host(tester);
+      openPoojaSearch(ctx, city: 'Bangalore', language: 'Hindi');
+      await pumpFrames(tester, frames: 5);
+      await tester.enterText(find.byType(TextField), 'zzz');
+      await tester.pump(const Duration(milliseconds: 450));
+      await pumpFrames(tester, frames: 5);
+      await tester.enterText(find.byType(TextField), 'zzzz');
+      await tester.pump(const Duration(milliseconds: 450));
+      await pumpFrames(tester, frames: 5);
+      expect(FakeApi.where('/pooja/search-miss'), isEmpty);
+      await tester.pump(const Duration(seconds: 3));
+      await pumpFrames(tester, frames: 3);
+      await unmount(tester);
+      expect(FakeApi.where('/pooja/search-miss').single.data,
+          {'query': 'zzzz', 'language': 'hindi', 'city': 'bangalore', 'foundElsewhere': false});
+    });
+
+    testWidgets('a pasted website link opens the pooja without searching', (tester) async {
+      final ctx = await host(tester);
+      openPoojaSearch(ctx, city: 'Bangalore', language: 'Hindi');
+      await pumpFrames(tester, frames: 5);
+      await tester.enterText(find.byType(TextField), 'https://bookmypoojaonline.com/telugu/bangalore/pooja/taddinam-');
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.tap(find.text('Open this puja'));
+      await pumpFrames(tester, frames: 5);
+      expect(FakeApi.where('/pooja/find'), isEmpty);
+      expect(find.text('route:/telugu/bangalore/pooja/taddinam-'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('the searched city and language can be changed in place', (tester) async {
+      final ctx = await host(tester);
+      openPoojaSearch(ctx, city: 'Bangalore', language: 'Hindi');
+      await pumpFrames(tester, frames: 5);
+      await tester.tap(find.text('Change'));
+      await pumpFrames(tester, frames: 6);
+      expect(find.text('தமிழ்'), findsOneWidget);
+      expect(find.text('Tamil Vadhyar'), findsOneWidget);
       await unmount(tester);
     });
 

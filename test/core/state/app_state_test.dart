@@ -75,6 +75,23 @@ void main() {
       expect(Cookies.get('language'), 'g');
     });
 
+    test('select never leaves the previous pair\'s ids behind', () async {
+      FakeApi.on('/pooja-locations', [{'_id': 'l1', 'locationName': 'Pune'}]);
+      FakeApi.on('/pooja-languages', [{'_id': 'g1', 'languageName': 'Tamil'}]);
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      final n = c.read(locLangProvider.notifier);
+      n.select(location: 'Delhi', language: 'Hindi', locationId: 'old', languageId: 'old');
+      n.select(location: 'Pune', language: 'Tamil');
+      expect(Cookies.get('location'), isNull);
+      expect(Cookies.get('language'), isNull);
+      await c.read(locationsProvider.future);
+      await c.read(languagesProvider.future);
+      n.select(location: 'Pune', language: 'Tamil');
+      expect(Cookies.get('location'), 'l1');
+      expect(Cookies.get('language'), 'g1');
+    });
+
     test('select with nothing keeps the current state', () {
       final c = ProviderContainer();
       addTearDown(c.dispose);

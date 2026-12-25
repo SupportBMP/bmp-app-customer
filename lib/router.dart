@@ -34,6 +34,10 @@ GoRouter buildRouter(WidgetRef ref, Listenable authChanges) {
     initialLocation: '/',
     refreshListenable: authChanges,
     redirect: (context, s) {
+      // A website link: keep only the path, so it survives sign-in.
+      if (s.uri.hasAuthority) {
+        return Uri(path: s.uri.path.isEmpty ? '/' : s.uri.path, query: s.uri.hasQuery ? s.uri.query : null).toString();
+      }
       if (_publicPaths.contains(s.uri.path) || isSignedIn(ref.read(authProvider))) return null;
       final from = s.uri.toString();
       return from == '/' ? '/auth' : '/auth?redirect=${Uri.encodeComponent(from)}';

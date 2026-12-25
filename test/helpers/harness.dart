@@ -172,6 +172,8 @@ Future<void> resetHarness() async {
     fxSessionFlags.remove(f);
   }
   await Cookies.prefs.clear();
+  // Otherwise the first-open city and language sheet covers every home page.
+  await Cookies.prefs.setBool('asked_place', true);
   // Cached asset futures belong to the previous test's fake-async zone and
   // would never complete in this one.
   rootBundle.clear();

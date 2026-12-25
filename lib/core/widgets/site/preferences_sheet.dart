@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../api/bmp_api.dart';
 import '../../state/app_state.dart';
+import '../../storage/cookies.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text.dart';
 import '../../utils/json.dart';
@@ -21,11 +22,15 @@ typedef LocLangChoice = ({String city, String language});
 /// One sheet for both choices that shape the pooja listing: the city (with
 /// "use my location") and the language the pandit performs in. Resolves with
 /// the new pair, or null when dismissed or nothing changed.
+///
+/// [firstTime] starts with nothing chosen, so nobody silently ends up on the
+/// default pair, and resolves only once both are picked.
 Future<LocLangChoice?> showPreferencesSheet(
   BuildContext context, {
   required String city,
   required String language,
   bool focusLanguage = false,
+  bool firstTime = false,
 }) {
   HapticFeedback.selectionClick();
   return showModalBottomSheet<LocLangChoice>(
@@ -35,15 +40,70 @@ Future<LocLangChoice?> showPreferencesSheet(
     isScrollControlled: true,
     backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-    builder: (_) => _PreferencesSheet(city: city, language: language, focusLanguage: focusLanguage),
+    builder: (_) => _PreferencesSheet(
+      city: firstTime ? '' : city,
+      language: firstTime ? '' : language,
+      focusLanguage: focusLanguage,
+      firstTime: firstTime,
+    ),
   );
 }
 
+/// Each language in its own script, with its own word for a priest, as used
+/// on the home page and in the footer.
+const _priests = {
+  'hindi': ('हिन्दी', 'Pandit Ji'),
+  'marathi': ('मराठी', 'Guruji'),
+  'kannada': ('ಕನ್ನಡ', 'Purohit'),
+  'telugu': ('తెలుగు', 'Purohitulu'),
+  'tamil': ('தமிழ்', 'Vadhyar'),
+  'malayalam': ('മലയാളം', 'Poojari'),
+  'bengali': ('বাংলা', 'Purohit'),
+  'gujarati': ('ગુજરાતી', 'Maharaj'),
+  'odia': ('ଓଡ଼ିଆ', 'Pandit'),
+};
+
+const _homeLanguage = {
+  'bangalore': 'kannada',
+  'chennai': 'tamil',
+  'hyderabad': 'telugu',
+  'mumbai': 'marathi',
+  'pune': 'marathi',
+  'delhi': 'hindi',
+};
+
+/// `Tamil` → `தமிழ்` over `Tamil Vadhyar`.
+(String, String?) priestLabel(String language) {
+  final p = _priests[language.toLowerCase()];
+  return p == null ? (capitalizeWords(language), null) : (p.$1, '${capitalizeWords(language)} ${p.$2}');
+}
+
+/// [languages] with the one most spoken in [city] first.
+List<String> languagesFor(String city, List<String> languages) {
+  final home = _homeLanguage[city.toLowerCase()];
+  bool isHome(String l) => l.toLowerCase() == home;
+  return [...languages.where(isHome), ...languages.where((l) => !isHome(l))];
+}
+
+const _askedKey = 'asked_place';
+
+/// Asks a new visitor for their city and language, once per install. Someone
+/// who already has a saved pair (chosen, or from a link) isn't asked.
+Future<void> askPlaceOnce(BuildContext context, WidgetRef ref) async {
+  if (Cookies.prefs.getBool(_askedKey) ?? false) return;
+  Cookies.prefs.setBool(_askedKey, true);
+  if (Cookies.get('location_name') != null || Cookies.get('language_name') != null) return;
+  final v = await showPreferencesSheet(context, city: '', language: '', firstTime: true);
+  if (v == null || !context.mounted) return;
+  ref.read(locLangProvider.notifier).select(location: v.city, language: v.language);
+}
+
 class _PreferencesSheet extends ConsumerStatefulWidget {
-  const _PreferencesSheet({required this.city, required this.language, required this.focusLanguage});
+  const _PreferencesSheet({required this.city, required this.language, required this.focusLanguage, required this.firstTime});
   final String city;
   final String language;
   final bool focusLanguage;
+  final bool firstTime;
 
   @override
   ConsumerState<_PreferencesSheet> createState() => _PreferencesSheetState();
@@ -58,12 +118,18 @@ class _PreferencesSheetState extends ConsumerState<_PreferencesSheet> {
   @override
   void initState() {
     super.initState();
-    if (widget.focusLanguage) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (widget.focusLanguage) _showLanguages();
+  }
+
+  void _showLanguages() => WidgetsBinding.instance.addPostFrameCallback((_) {
         final ctx = _languageKey.currentContext;
         if (ctx != null) Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 250));
       });
-    }
+
+  void _pickCity(String city) {
+    setState(() => _city = city);
+    // The last languages sit below the fold on a phone.
+    if (_language.isEmpty) _showLanguages();
   }
 
   bool _same(String a, String b) => a.toLowerCase() == b.toLowerCase();
@@ -85,7 +151,8 @@ class _PreferencesSheetState extends ConsumerState<_PreferencesSheet> {
       final match = cities.where((c) => _same(c, name));
       if (match.isEmpty) throw "We don't serve your area yet. Pick the nearest city below.";
       HapticFeedback.selectionClick();
-      setState(() => _city = match.first);
+      if (!mounted) return;
+      _pickCity(match.first);
       Toast.success('Found you in ${capitalizeWords(match.first)}');
     } catch (e) {
       Toast.error(e is String ? e : "Couldn't detect your location");
@@ -101,17 +168,21 @@ class _PreferencesSheetState extends ConsumerState<_PreferencesSheet> {
     final cities = filterVisibleLocations(locations).map((l) => str(l['locationName'])).toList();
     final languages = langs.map((l) => str(l['languageName'])).toList();
     final changed = !_same(_city, widget.city) || !_same(_language, widget.language);
+    final missing = widget.firstTime && (_city.isEmpty || _language.isEmpty);
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .85),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
-          child: Text('Your puja preferences', style: AppText.body(size: 20, weight: FontWeight.w700)),
+          child: Text(widget.firstTime ? 'Pujas the way your family does them' : 'Your puja preferences', style: AppText.body(size: 20, weight: FontWeight.w700)),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-          child: Text('We’ll show pujas and pandits available for you.',
+          child: Text(
+              widget.firstTime
+                  ? 'Tell us your city and the priest you’re used to. You can change it any time.'
+                  : 'We’ll show pujas and pandits available for you.',
               style: AppText.body(size: 14, color: AppColors.mutedForeground)),
         ),
         Flexible(
@@ -147,17 +218,18 @@ class _PreferencesSheetState extends ConsumerState<_PreferencesSheet> {
                 options: cities,
                 selected: _city,
                 iconOf: (c) => _same(c, 'e-pooja') ? LucideIcons.video : LucideIcons.building2,
-                onSelect: (c) => setState(() => _city = c),
+                onSelect: _pickCity,
               ),
               const SizedBox(height: 24),
-              _SectionLabel(key: _languageKey, icon: LucideIcons.languages, text: 'Puja language'),
+              _SectionLabel(key: _languageKey, icon: LucideIcons.languages, text: 'Priest & puja language'),
               const SizedBox(height: 4),
-              Text('The pandit will perform your puja in this language.',
+              Text('Your priest will speak this language and follow its traditions.',
                   style: AppText.body(size: 12, color: AppColors.mutedForeground)),
               const SizedBox(height: 12),
               _ChoiceGrid(
-                options: languages,
+                options: languagesFor(_city, languages),
                 selected: _language,
+                labelOf: priestLabel,
                 onSelect: (l) => setState(() => _language = l),
               ),
             ]),
@@ -172,9 +244,11 @@ class _PreferencesSheetState extends ConsumerState<_PreferencesSheet> {
               minimumSize: const Size.fromHeight(52),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
-            onPressed: () => Navigator.of(context).pop(changed ? (city: _city, language: _language) : null),
+            onPressed: missing ? null : () => Navigator.of(context).pop(changed ? (city: _city, language: _language) : null),
             child: Text(
-              changed ? 'Show pujas in ${capitalizeWords(_city)} · ${capitalizeWords(_language)}' : 'Done',
+              missing
+                  ? 'Choose a ${_city.isEmpty ? 'city' : 'language'} to continue'
+                  : changed ? 'Show pujas in ${capitalizeWords(_city)} · ${capitalizeWords(_language)}' : 'Done',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppText.body(size: 15, weight: FontWeight.w700, color: Colors.white),
@@ -202,11 +276,14 @@ class _SectionLabel extends StatelessWidget {
 
 /// A two-column grid of selectable tiles with a check on the chosen one.
 class _ChoiceGrid extends StatelessWidget {
-  const _ChoiceGrid({required this.options, required this.selected, required this.onSelect, this.iconOf});
+  const _ChoiceGrid({required this.options, required this.selected, required this.onSelect, this.iconOf, this.labelOf});
   final List<String> options;
   final String selected;
   final ValueChanged<String> onSelect;
   final IconData Function(String)? iconOf;
+
+  /// Main and secondary line of a tile; the option itself when absent.
+  final (String, String?) Function(String)? labelOf;
 
   @override
   Widget build(BuildContext context) {
@@ -225,7 +302,9 @@ class _ChoiceGrid extends StatelessWidget {
     });
   }
 
-  Widget _tile(String o, bool on) => AnimatedContainer(
+  Widget _tile(String o, bool on) {
+    final (title, subtitle) = labelOf?.call(o) ?? (capitalizeWords(o), null);
+    return AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         decoration: BoxDecoration(
           color: on ? AppColors.primary.o(.06) : Colors.white,
@@ -241,18 +320,27 @@ class _ChoiceGrid extends StatelessWidget {
               onSelect(o);
             },
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+              padding: EdgeInsets.symmetric(horizontal: 12, vertical: subtitle == null ? 13 : 8),
               child: Row(children: [
                 if (iconOf != null) ...[
                   Icon(iconOf!(o), size: 16, color: on ? AppColors.primary : AppColors.mutedForeground),
                   const SizedBox(width: 8),
                 ],
                 Expanded(
-                  child: Text(capitalizeWords(o),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.body(
-                          size: 14, weight: on ? FontWeight.w700 : FontWeight.w500, color: on ? AppColors.primary : AppColors.foreground)),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.body(
+                            size: subtitle == null ? 14 : 15,
+                            weight: on || subtitle != null ? FontWeight.w700 : FontWeight.w500,
+                            color: on ? AppColors.primary : AppColors.foreground)),
+                    if (subtitle != null)
+                      Text(subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.body(size: 12, color: on ? AppColors.primary : AppColors.mutedForeground)),
+                  ]),
                 ),
                 if (on) const Icon(LucideIcons.circleCheck, size: 16, color: AppColors.primary),
               ]),
@@ -260,4 +348,5 @@ class _ChoiceGrid extends StatelessWidget {
           ),
         ),
       );
+  }
 }

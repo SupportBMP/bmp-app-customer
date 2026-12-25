@@ -41,6 +41,8 @@ void main() {
     'geoLocation': (() => BmpApi.geoLocation(12.5, 77.25), u('/pooja-locations/l1?lat=12.5&long=77.25')),
     'pageSeo': (() => BmpApi.pageSeo('home'), u('pooja-seo?pageid=home')),
     'singleSeoByItem': (() => BmpApi.singleSeoByItem('?item=1'), u('pooja-seo?item=1')),
+    'findPoojas everywhere': (() => BmpApi.findPoojas('griha pravesh'), u('/pooja/find?t=griha+pravesh&p=true')),
+    'findPoojas': (() => BmpApi.findPoojas('x', locationId: 'L', languageId: 'G'), u('/pooja/find?t=x&p=true&language=G&location=L')),
     'searchPooja': (() => BmpApi.searchPooja('griha pravesh', 'L', 'G'), u('/pooja/find?t=griha+pravesh&language=G&location=L')),
     'singlePooja': (() => BmpApi.singlePooja('havan'), u('/pooja?slug=havan&slug')),
     'singlePooja extra': (() => BmpApi.singlePooja('havan', {'loc': 'x'}), u('/pooja?slug=havan&slug&loc=x&loc')),
@@ -85,6 +87,13 @@ void main() {
         expect(c.headers['X-Client-Type'], 'website');
       });
     });
+  });
+
+  test('recordSearchMiss posts the search', () async {
+    final c = await call(() => BmpApi.recordSearchMiss('tadinam', language: 'Hindi', city: 'Bangalore', foundElsewhere: true));
+    expect(c.method, 'POST');
+    expect(c.uri.path, '/pooja/search-miss');
+    expect(c.data, {'query': 'tadinam', 'language': 'hindi', 'city': 'bangalore', 'foundElsewhere': true});
   });
 
   test('searchPooja falls back to the language cookie', () async {
