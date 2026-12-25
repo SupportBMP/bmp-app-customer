@@ -68,8 +68,20 @@ class LocLangNotifier extends Notifier<LocLang> {
         Cookies.get('language_name') ?? defaultLanguageName,
       );
 
-  /// Mirrors UpperSection's cookie sync once ids are known.
+  /// Mirrors UpperSection's cookie sync once ids are known. An id left out is
+  /// looked up, and dropped when unknown: checkout books with the saved ids,
+  /// so one must never outlive the name it belonged to.
   void select({String? location, String? language, String? locationId, String? languageId}) {
+    final ids = findLocLangIds(
+      ref.exists(locationsProvider) ? ref.read(locationsProvider).value ?? const [] : const [],
+      ref.exists(languagesProvider) ? ref.read(languagesProvider).value ?? const [] : const [],
+      location,
+      language,
+    );
+    locationId ??= ids.locationId;
+    languageId ??= ids.languageId;
+    if (location != null && locationId == null) Cookies.remove('location');
+    if (language != null && languageId == null) Cookies.remove('language');
     if (location != null) Cookies.set('location_name', location);
     if (language != null) Cookies.set('language_name', language);
     if (locationId != null) Cookies.set('location', locationId);

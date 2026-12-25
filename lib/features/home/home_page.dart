@@ -10,6 +10,7 @@ import '../../core/storage/cookies.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/json.dart';
 import '../../core/utils/nav.dart';
+import '../../core/widgets/site/preferences_sheet.dart';
 import '../../core/widgets/site/upper_section.dart';
 import '../festival/festival_widgets.dart';
 import '../festival/ornaments.dart';
@@ -53,6 +54,8 @@ class _HomePageState extends ConsumerState<HomePage> {
       if (redirect != null && redirect.isNotEmpty) {
         Cookies.remove('redirectUrl');
         if (mounted) context.push(redirect);
+      } else if (mounted) {
+        askPlaceOnce(context, ref);
       }
     });
   }

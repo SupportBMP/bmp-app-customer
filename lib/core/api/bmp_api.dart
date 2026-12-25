@@ -63,6 +63,25 @@ class BmpApi {
     return _c.get(_u('/pooja/find?t=${Uri.encodeQueryComponent(text)}&language=$language&location=$locationId'));
   }
 
+  /// Full records (`p=true`), whose `language` / `location` id lists say where
+  /// each pooja is offered. Leave an id out to search every language / city.
+  static Future<Response> findPoojas(String text, {String? locationId, String? languageId}) {
+    var url = '/pooja/find?t=${Uri.encodeQueryComponent(text)}&p=true';
+    if (languageId != null) url += '&language=$languageId';
+    if (locationId != null) url += '&location=$locationId';
+    return _c.get(_u(url));
+  }
+
+  /// Counts a search that found no matching pooja in [language] + [city], for
+  /// the admin panel. [foundElsewhere]: another language or city has it.
+  static Future<Response> recordSearchMiss(String query, {required String language, required String city, required bool foundElsewhere}) =>
+      _c.post(_u('/pooja/search-miss'), {
+        'query': query,
+        'language': language.toLowerCase(),
+        'city': city.toLowerCase(),
+        'foundElsewhere': foundElsewhere,
+      });
+
   static Future<Response> singlePooja(String slug, [Map<String, dynamic>? extraQuery]) {
     var url = _u('/pooja?slug=$slug&slug');
     if (extraQuery != null) url += createPoojaQuery(extraQuery);

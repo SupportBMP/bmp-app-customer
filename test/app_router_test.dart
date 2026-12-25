@@ -161,6 +161,15 @@ void main() {
       await unmount(tester);
     });
 
+    testWidgets('a website link keeps its path through sign-in', (tester) async {
+      final router = await pumpRouter(tester);
+      router.go('https://bookmypoojaonline.com/telugu/bangalore/pooja/taddinam-?utm=ops');
+      await pumpFrames(tester, frames: 4);
+      expect(router.routeInformationProvider.value.uri.queryParameters['redirect'],
+          '/telugu/bangalore/pooja/taddinam-?utm=ops');
+      await unmount(tester);
+    });
+
     testWidgets('signed out: public pages stay open', (tester) async {
       final router = await pumpRouter(tester);
       for (final p in ['/privacy-policy', '/terms-and-conditions']) {
