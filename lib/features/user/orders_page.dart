@@ -16,7 +16,9 @@ import '../../core/widgets/site_image.dart';
 import '../../core/widgets/payment_progress.dart';
 import '../../core/widgets/toast.dart';
 import '../pooja/listing_widgets.dart';
-import '../pooja/pooja_detail_page.dart';
+import '../rating/rating_models.dart';
+import '../rating/rating_sheet.dart';
+import '../rating/rating_widgets.dart';
 import 'profile_page.dart';
 import '../../core/widgets/ui.dart';
 
@@ -116,6 +118,21 @@ class _OrdersPageState extends State<OrdersPage> {
       if (e.message != null) e.paidUnconfirmed ? Toast.show(e.message!) : Toast.error(e.message!);
       if (e.paidUnconfirmed) await _fetch();
     }
+  }
+
+  Future<void> _rate(Json order) async {
+    final id = strOrNull(order['_id']);
+    if (id == null) return;
+    final saved = await showRatingSheet(context, orderId: id, source: RatingSource.orders);
+    if (saved == null || !mounted) return;
+    // Show the new rating on the card without reloading the list.
+    setState(() => order['review'] = {
+          'panditRating': saved.panditRating,
+          'poojaRating': saved.poojaRating,
+          'tags': saved.tags,
+          'comment': saved.comment,
+          'createdAt': saved.createdAt?.toUtc().toIso8601String(),
+        });
   }
 
   @override
@@ -226,6 +243,7 @@ class _OrdersPageState extends State<OrdersPage> {
                             order: o,
                             onViewDetails: () => context.push('/user/orders/${str(o['_id'])}'),
                             onPayRemaining: () => _payRemaining(o),
+                            onRate: () => _rate(o),
                           ),
                       ]),
       ),
@@ -236,10 +254,13 @@ class _OrdersPageState extends State<OrdersPage> {
 
 /// OrderComponent/PoojaOrderListComponent.jsx
 class PoojaOrderCard extends StatelessWidget {
-  const PoojaOrderCard({super.key, required this.order, required this.onViewDetails, required this.onPayRemaining});
+  const PoojaOrderCard({super.key, required this.order, required this.onViewDetails, required this.onPayRemaining, this.onRate});
   final Json order;
   final VoidCallback onViewDetails;
   final VoidCallback onPayRemaining;
+
+  /// Opens the rating sheet (completed, unrated orders).
+  final VoidCallback? onRate;
 
   static (String, Color, Color)? statusChip(int s) => switch (s) {
         0 => ('PENDING', AppColors.pendingColor, AppColors.pendingBg),
@@ -264,6 +285,7 @@ class PoojaOrderCard extends StatelessWidget {
     final media = strOrNull(pick(order, ['pooja', 'media', 0, 'mediaUrl']));
     final date = strOrNull(order['rescheduledBookingDate']) ?? str(order['bookingDate']);
     final slot = strOrNull(order['rescheduledBookingTimeSlot']) ?? str(order['bookingTimeSlot']);
+    final review = OrderRating.fromJson(order['review']);
 
     Widget stat(String l, String v, Color c) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(l, style: AppText.poppins(size: 12, color: AppColors.headerQuote)),
@@ -333,17 +355,18 @@ class PoojaOrderCard extends StatelessWidget {
           const SizedBox(height: 16),
           _labelValue('Performing Time', slot),
           const SizedBox(height: 16),
+          if (status == 3 && review != null) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: AppColors.gray100)),
+              child: OrderRatingSummary(rating: review, compact: true),
+            ),
+          ],
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            if (status == 3)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const StarRow(rating: 5),
-                  GestureDetector(
-                    onTap: () => context.push('/user/orders/${str(order['_id'])}?type=review'),
-                    child: Text('Write a Review', style: AppText.poppins(size: 12, color: const Color(0xFF0044FF), height: 1.5)),
-                  ),
-                ]),
+            if (status == 3 && review == null)
+              RateYourPoojaButton(
+                onTap: onRate ?? () => context.push('/user/orders/${str(order['_id'])}?type=review&src=orders'),
               ),
             const Spacer(),
             GestureDetector(

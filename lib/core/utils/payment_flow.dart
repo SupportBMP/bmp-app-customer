@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:dio/dio.dart';
 
 import '../api/api_client.dart';
@@ -47,7 +49,26 @@ const _paidUnconfirmed =
 /// The website's create order → Razorpay checkout → verify sequence, shared by
 /// every payment screen. Reports progress through [onStage] (null when done)
 /// and throws [PaymentError] with a message ready to show.
+/// Payments running right now. Popups that must never cover checkout (the
+/// rating prompt) wait while this is above zero.
+final paymentsInProgress = ValueNotifier<int>(0);
+
 Future<PaymentOrder> runPayment({
+  required Future<Response> Function() createOrder,
+  required PaymentOrder Function(Json body) readOrder,
+  required Future<Response> Function(PaymentOrder order, RazorpayResult paid) verify,
+  required void Function(PaymentStage? stage) onStage,
+  Json? userData,
+}) async {
+  paymentsInProgress.value++;
+  try {
+    return await _runPayment(createOrder: createOrder, readOrder: readOrder, verify: verify, onStage: onStage, userData: userData);
+  } finally {
+    paymentsInProgress.value--;
+  }
+}
+
+Future<PaymentOrder> _runPayment({
   required Future<Response> Function() createOrder,
   required PaymentOrder Function(Json body) readOrder,
   required Future<Response> Function(PaymentOrder order, RazorpayResult paid) verify,

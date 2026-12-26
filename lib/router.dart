@@ -12,6 +12,7 @@ import 'features/home/home_page.dart';
 import 'features/pooja/category_index_page.dart';
 import 'features/pooja/pooja_detail_page.dart';
 import 'features/pooja/pooja_listing_page.dart';
+import 'features/rating/rating_prompt.dart';
 import 'features/static/static_pages.dart';
 import 'features/user/address_page.dart';
 import 'features/user/cart_wishlist_pages.dart';
@@ -33,6 +34,8 @@ GoRouter buildRouter(WidgetRef ref, Listenable authChanges) {
   return GoRouter(
     initialLocation: '/',
     refreshListenable: authChanges,
+    // Lets the rating prompt wait while a dialog or sheet is open.
+    observers: [RatingPrompt.instance.observer],
     redirect: (context, s) {
       // A website link: keep only the path, so it survives sign-in.
       if (s.uri.hasAuthority) {
@@ -85,7 +88,14 @@ GoRouter buildRouter(WidgetRef ref, Listenable authChanges) {
       ),
       page('/user/orders', (s) => const OrdersPage()),
       page('/user/referrals', (s) => const ReferralsPage()),
-      page('/user/orders/:slug', (s) => OrderDetailPage(orderId: s.pathParameters['slug']!, type: s.uri.queryParameters['type'])),
+      page(
+        '/user/orders/:slug',
+        (s) => OrderDetailPage(
+          orderId: s.pathParameters['slug']!,
+          type: s.uri.queryParameters['type'],
+          src: s.uri.queryParameters['src'],
+        ),
+      ),
       page('/user/cart', (s) => const CartPage()),
       page('/user/Wishlist', (s) => const WishlistPage()),
       GoRoute(path: '/user/wishlist', redirect: (context, s) => '/user/Wishlist'),

@@ -148,8 +148,23 @@ class BmpApi {
   static Future<Response> poojaReviews(String poojaId, int currentPage, int recordsPerPage) =>
       _c.get(_u('/pooja-reviews/$poojaId?page=${currentPage - 1}&pageSize=$recordsPerPage&sort=createdAt'));
 
-  static Future<Response> createPoojaReview(String poojaId, String comment, num rating) =>
-      _c.post(_u('/pooja-reviews'), {'poojaId': poojaId, 'comment': comment, 'rating': rating}, _token);
+  // Order ratings (one per completed order; BMP_BE stores them in Postgres).
+
+  /// The latest completed, unrated order to prompt for: `body.pending`, or null.
+  static Future<Response> pendingOrderReview() => _c.getAuth(_u('/pooja-reviews/pending'), _token);
+
+  /// Sheet header data (`body.context`) and the review if already submitted.
+  static Future<Response> orderReview(String orderId) => _c.getAuth(_u('/pooja-reviews/order/$orderId'), _token);
+
+  static Future<Response> submitOrderReview(String orderId, Map<String, dynamic> data) =>
+      _c.post(_u('/pooja-reviews/order/$orderId'), data, _token);
+
+  /// "Not now" / closing the automatic prompt.
+  static Future<Response> dismissOrderReview(String orderId) =>
+      _c.post(_u('/pooja-reviews/order/$orderId/dismiss'), {}, _token);
+
+  static Future<Response> logOrderReviewEvent(Map<String, dynamic> data) =>
+      _c.post(_u('/pooja-reviews/events'), data, _token);
 
   static Future<Response> testimonials(int currentPage, int recordsPerPage) =>
       _c.get(_u('/testimonials/?page=${currentPage - 1}&pageSize=$recordsPerPage'));

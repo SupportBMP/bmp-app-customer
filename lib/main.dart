@@ -10,6 +10,7 @@ import 'core/storage/cookies.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/splash_screen.dart';
 import 'core/widgets/toast.dart';
+import 'features/rating/rating_prompt.dart';
 import 'router.dart';
 
 Future<void> main() async {
@@ -39,10 +40,17 @@ class _BmpAppState extends ConsumerState<BmpApp> {
     ref.listenManual(authProvider, (_, _) => _authChanges.value++);
     // Notification taps (incl. the one that launched the app) navigate here.
     PushNotifications.instance.attachRouter(_router);
+    // Asks for a rating of the latest completed pooja on app open.
+    RatingPrompt.instance.attachRouter(_router);
     // Registers / refreshes the FCM token for the signed-in user (BMP-16).
     ref.listenManual(
       authProvider,
       (_, next) => PushNotifications.instance.syncWithUser(next.value),
+      fireImmediately: true,
+    );
+    ref.listenManual(
+      authProvider,
+      (_, next) => RatingPrompt.instance.onUserChanged(next.value),
       fireImmediately: true,
     );
   }

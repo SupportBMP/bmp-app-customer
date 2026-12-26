@@ -12,6 +12,10 @@ import '../../core/widgets/site_image.dart';
 import '../../core/widgets/payment_progress.dart';
 import '../../core/widgets/toast.dart';
 import '../../core/widgets/ui.dart';
+import '../rating/rating_models.dart';
+import '../rating/rating_prompt.dart';
+import '../rating/rating_sheet.dart';
+import '../rating/rating_widgets.dart';
 import 'orders_page.dart';
 import 'profile_page.dart';
 
@@ -19,9 +23,15 @@ const _poojaStages = ['Booked', 'Assigning Pandit', 'Pandit Assigned', 'Pooja Co
 
 /// pages/user/orders/[slug].jsx + Containers/OrderContainer/poojaOrderContainer.jsx
 class OrderDetailPage extends StatefulWidget {
-  const OrderDetailPage({super.key, required this.orderId, this.type});
+  const OrderDetailPage({super.key, required this.orderId, this.type, this.src});
   final String orderId;
+
+  /// `review` (completion push, WhatsApp link, old "Write a Review" links)
+  /// opens the rating sheet once the order has loaded.
   final String? type;
+
+  /// Where a `?type=review` link came from; the completion push sends none.
+  final String? src;
 
   @override
   State<OrderDetailPage> createState() => _OrderDetailPageState();
@@ -33,26 +43,20 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
 
   /// Payment progress for the overlay; null when no payment is running.
   PaymentStage? _payStage;
-  final _review = TextEditingController();
-  int _rating = 5;
+  bool _ratingOpened = false;
 
   @override
   void initState() {
     super.initState();
-    _review.addListener(() => setState(() {}));
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
-  }
-
-  @override
-  void dispose() {
-    _review.dispose();
-    super.dispose();
   }
 
   Future<void> _load() async {
     if (Cookies.get('accessToken') == null) {
       Toast.error('Please login to continue');
-      context.push('/auth?redirect=${Uri.encodeComponent('/user/orders/${widget.orderId}')}');
+      // Keep ?type=review so the rating sheet opens after sign-in.
+      final back = widget.type == 'review' ? '/user/orders/${widget.orderId}?type=review' : '/user/orders/${widget.orderId}';
+      context.push('/auth?redirect=${Uri.encodeComponent(back)}');
       return;
     }
     setState(() => _loading = true);
@@ -67,6 +71,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
           return;
         }
         setState(() => _order = o);
+        _maybeOpenRating(o);
       } else {
         Toast.error(strOrNull(d['message']) ?? 'Error fetching order');
         if (mounted) context.pushReplacement('/user/orders');
@@ -105,23 +110,24 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
     if (mounted) setState(() => _loading = false);
   }
 
-  Future<void> _submitReview() async {
-    try {
-      final r = await BmpApi.createPoojaReview(str(pick(_order, ['pooja', '_id'])), _review.text, _rating);
-      final d = obj(r.data);
-      if (r.statusCode == 201) {
-        if (intOf(d['statusCode']) == 200) {
-          Toast.success('Review Added Successfully');
-          if (mounted) context.pop();
-        } else {
-          Toast.show('Error adding review');
-        }
-      } else {
-        Toast.error('Server Error: Unable to add review.');
-      }
-    } catch (e) {
-      Toast.error('$e');
+  /// `?type=review`: open the sheet once, for completed orders. Already
+  /// rated → the sheet shows the submitted rating.
+  void _maybeOpenRating(Json o) {
+    if (widget.type != 'review' || _ratingOpened) return;
+    _ratingOpened = true;
+    if (intOf(o['poojaOrderStatus'], -1) != 3) {
+      Toast.show('You can rate this pooja once it is completed.');
+      return;
     }
+    RatingPrompt.instance.markShown();
+    final source = widget.src == 'orders' ? RatingSource.orders : RatingSource.push;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openRating(source));
+  }
+
+  Future<void> _openRating(RatingSource source) async {
+    if (!mounted) return;
+    final saved = await showRatingSheet(context, orderId: widget.orderId, source: source);
+    if (saved != null && mounted) await _refresh();
   }
 
   Future<void> _payRemaining() async {
@@ -208,7 +214,6 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
       3 => ('COMPLETED', AppColors.blue700, AppColors.blue100, const Color(0xFFBFDBFE)),
       _ => ('PENDING', AppColors.amber700, AppColors.amber100, const Color(0xFFFDE68A)),
     };
-    final isReview = widget.type == 'review';
 
     Widget chip(IconData icon, String t) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -242,9 +247,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
           child: Text(t, style: AppText.poppins(size: 11, weight: FontWeight.w600, color: fg)),
         );
 
-    final body = isReview
-        ? _reviewForm(o)
-        : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    final body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Container(
                 width: 64,
@@ -428,6 +431,10 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
                 ]),
               ),
             ],
+            if (isCompleted) ...[
+              const SizedBox(height: 20),
+              _ratingPanel(o),
+            ],
             if (remaining > 0 && !isCancelled) ...[
               const SizedBox(height: 20),
               Container(
@@ -509,8 +516,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
               ),
             ),
             const Spacer(),
-            if (!isReview)
-              Container(
+            Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999), border: Border.all(color: bd)),
                 child: Text(label, style: AppText.poppins(size: 11, weight: FontWeight.w700, color: fg, letterSpacing: .4)),
@@ -518,6 +524,23 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
           ]),
         ),
         Padding(padding: const EdgeInsets.all(16), child: body),
+      ]),
+    );
+  }
+
+  Widget _ratingPanel(Json o) {
+    final rating = OrderRating.fromJson(o['review']);
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: AppColors.gray50, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.gray200)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(rating == null ? 'HOW WAS YOUR POOJA?' : 'YOUR RATING',
+            style: AppText.poppins(size: 10, weight: FontWeight.w700, color: AppColors.gray400, letterSpacing: .6)),
+        const SizedBox(height: 8),
+        if (rating != null)
+          OrderRatingSummary(rating: rating)
+        else
+          RateYourPoojaButton(onTap: () => _openRating(RatingSource.orders)),
       ]),
     );
   }
@@ -547,80 +570,6 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
           ),
         ]),
       );
-
-  Widget _reviewForm(Json o) {
-    const max = 160;
-    final d = _review.text;
-    final empty = d.trim().isEmpty;
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Container(
-        width: 48,
-        height: 48,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(color: const Color(0xFF4ADE80), borderRadius: BorderRadius.circular(8)),
-        child: SiteImage(strOrNull(pick(o, ['pooja', 'media', 0, 'mediaUrl'])) ?? '/images/aigenerated/Deities.jpeg'),
-      ),
-      const SizedBox(width: 16),
-      Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(str(pick(o, ['pooja', 'name'])),
-              maxLines: 2, overflow: TextOverflow.ellipsis, style: AppText.poppins(size: 14, weight: FontWeight.w600, color: AppColors.defaultText)),
-          const SizedBox(height: 4),
-          Text('Rate this Pooja', style: AppText.poppins(size: 14, color: AppColors.defaultText)),
-          Row(children: [
-            for (var i = 1; i <= 5; i++)
-              GestureDetector(
-                onTap: () => setState(() => _rating = i),
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: Text('★', style: TextStyle(fontSize: 15, color: i <= _rating ? const Color(0xFFFFD700) : Colors.grey)),
-                ),
-              ),
-          ]),
-          const SizedBox(height: 16),
-          Stack(children: [
-            TextField(
-              controller: _review,
-              minLines: 6,
-              maxLines: 6,
-              style: AppText.poppins(size: 12),
-              decoration: InputDecoration(
-                labelText: 'Review this pooja',
-                labelStyle: AppText.poppins(size: 12, weight: FontWeight.w500),
-                floatingLabelBehavior: FloatingLabelBehavior.always,
-                hintText: 'Description (160 character)',
-                hintStyle: AppText.poppins(size: 12, color: AppColors.headerQuote),
-                filled: false,
-                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(4), borderSide: const BorderSide(color: AppColors.lightGrey)),
-                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(4), borderSide: const BorderSide(color: AppColors.lightGrey)),
-              ),
-            ),
-            if (d.isNotEmpty)
-              Positioned(
-                right: 8,
-                top: 0,
-                child: Text(
-                  d.length > max ? ' - ${d.length - max} limit exceeded' : '${max - d.length} character remaining',
-                  style: AppText.poppins(size: 8, weight: FontWeight.w500, color: d.length > max ? const Color(0xFFF87171) : AppColors.defaultText, letterSpacing: .4),
-                ),
-              ),
-          ]),
-          const SizedBox(height: 20),
-          Align(
-            alignment: Alignment.centerRight,
-            child: GestureDetector(
-              onTap: empty ? null : _submitReview,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 38, vertical: 14),
-                decoration: BoxDecoration(color: empty ? AppColors.lightGrey : AppColors.bluntRed, borderRadius: BorderRadius.circular(8)),
-                child: Text('SUBMIT', style: AppText.poppins(size: 14, color: empty ? AppColors.foreground : Colors.white)),
-              ),
-            ),
-          ),
-        ]),
-      ),
-    ]);
-  }
 
   String _nextStep(Json o, bool e) {
     final b = intOf(o['poojaBookingStatus'], -1);
