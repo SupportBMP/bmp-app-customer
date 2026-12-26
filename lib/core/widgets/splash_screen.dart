@@ -23,6 +23,9 @@ class SplashOverlay extends StatefulWidget {
   /// Keep in sync with `@color/splash_background` (android res/values/colors.xml).
   static const nativeColor = Color(0xFF3A070D);
 
+  /// True until the splash has faded out (the rating prompt waits for it).
+  static bool showing = true;
+
   @override
   State<SplashOverlay> createState() => _SplashOverlayState();
 }
@@ -40,17 +43,22 @@ class _SplashOverlayState extends State<SplashOverlay> with TickerProviderStateM
       await Future<void>.delayed(const Duration(milliseconds: 250));
       if (!mounted) return;
       await _exit.forward();
-      if (mounted) setState(() => _done = true);
+      if (mounted) _finish();
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (MediaQuery.of(context).disableAnimations) {
         _intro.value = 1;
-        _exit.forward().then((_) => mounted ? setState(() => _done = true) : null);
+        _exit.forward().then((_) => mounted ? _finish() : null);
       } else {
         _intro.forward();
       }
     });
+  }
+
+  void _finish() {
+    SplashOverlay.showing = false;
+    setState(() => _done = true);
   }
 
   @override

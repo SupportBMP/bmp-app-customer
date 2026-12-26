@@ -28,6 +28,10 @@ class AppUpdateGate extends StatefulWidget {
   const AppUpdateGate({super.key, required this.child});
   final Widget child;
 
+  /// True while the maintenance / force-update screen or the "Update
+  /// available" card is up, so other popups (the rating prompt) wait.
+  static bool overlayShowing = false;
+
   /// Where the status comes from; tests swap in a fake backend answer.
   @visibleForTesting
   static Future<AppUpdateStatus?> Function() fetchStatus = AppUpdateStatus.fetch;
@@ -124,6 +128,7 @@ class _AppUpdateGateState extends State<AppUpdateGate> with WidgetsBindingObserv
         onLater: () => setState(() => _softDismissed = true),
       );
     }
+    AppUpdateGate.overlayShowing = overlay.key != const ValueKey('none');
     // The Stack is always present so the app below keeps its state when an
     // overlay comes or goes; the switcher cross-fades between states.
     return Stack(

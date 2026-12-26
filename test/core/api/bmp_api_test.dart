@@ -104,11 +104,20 @@ void main() {
   });
 
   final authed = <String, (Future<Response> Function(), String, String, Object?)>{
-    'createPoojaReview': (
-      () => BmpApi.createPoojaReview('P', 'good', 5),
+    'pendingOrderReview': (BmpApi.pendingOrderReview, 'GET', u('/pooja-reviews/pending'), null),
+    'orderReview': (() => BmpApi.orderReview('O'), 'GET', u('/pooja-reviews/order/O'), null),
+    'submitOrderReview': (
+      () => BmpApi.submitOrderReview('O', {'panditRating': 5, 'tags': ['ON_TIME']}),
       'POST',
-      u('/pooja-reviews'),
-      {'poojaId': 'P', 'comment': 'good', 'rating': 5},
+      u('/pooja-reviews/order/O'),
+      {'panditRating': 5, 'tags': ['ON_TIME']},
+    ),
+    'dismissOrderReview': (() => BmpApi.dismissOrderReview('O'), 'POST', u('/pooja-reviews/order/O/dismiss'), <String, dynamic>{}),
+    'logOrderReviewEvent': (
+      () => BmpApi.logOrderReviewEvent({'event': 'rating_prompt_shown'}),
+      'POST',
+      u('/pooja-reviews/events'),
+      {'event': 'rating_prompt_shown'},
     ),
     'userDetails': (() => BmpApi.userDetails(), 'GET', u('/auth'), null),
     'registerDeviceToken': (() => BmpApi.registerDeviceToken({'token': 't'}), 'POST', u('/device-tokens'), {'token': 't'}),
