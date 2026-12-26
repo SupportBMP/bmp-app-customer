@@ -1,6 +1,7 @@
 import 'package:bmp_app/core/storage/cookies.dart';
 import 'package:bmp_app/features/rating/rating_models.dart';
 import 'package:bmp_app/features/rating/rating_sheet.dart';
+import 'package:bmp_app/features/user/order_detail_page.dart';
 import 'package:bmp_app/features/user/orders_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -311,6 +312,38 @@ void main() {
       expect(find.byIcon(Icons.star_rounded), findsNWidgets(3));
       expect(find.text('Came late'), findsOneWidget);
       expect(textAnywhere('Late by an hour'), findsOneWidget);
+      await unmount(tester);
+    });
+  });
+
+  group('?type=review (completion push)', () {
+    Map<String, dynamic> detail(int status) => {
+      '_id': 'order-9',
+      'receipt': 'BMP-9',
+      'pooja': {...pooja(1), 'typeOfPooja': 'offline'},
+      'bookingDate': '23-12-2026',
+      'poojaOrderStatus': status,
+      'poojaBookingStatus': status == 3 ? 3 : 2,
+      'financialBreakdown': {'totalEffectiveAmount': 2100, 'amountPaid': 2100, 'remainingAmount': 0, 'paymentStatus': 'FULL'},
+      'review': null,
+    };
+
+    testWidgets('a completed order opens the rating sheet', (tester) async {
+      FakeApi.on('/orders/user/order-9', [detail(3)]);
+      routeContext();
+      await pumpApp(tester, const OrderDetailPage(orderId: 'order-9', type: 'review'));
+      await pumpFrames(tester, frames: 12);
+      expect(find.text('How was Pandit Ji?'), findsOneWidget);
+      expect(find.text('Not now'), findsOneWidget);
+      await unmount(tester);
+    });
+
+    testWidgets('an order that is not completed only says so', (tester) async {
+      FakeApi.on('/orders/user/order-9', [detail(2)]);
+      await pumpApp(tester, const OrderDetailPage(orderId: 'order-9', type: 'review'));
+      await pumpFrames(tester, frames: 12);
+      expect(find.text('How was Pandit Ji?'), findsNothing);
+      expect(FakeApi.where('/pooja-reviews/order/order-9'), isEmpty);
       await unmount(tester);
     });
   });
